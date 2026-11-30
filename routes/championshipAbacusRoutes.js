@@ -10,8 +10,10 @@ const {
   getCurrentAbacusQuestion,
   submitAbacusAnswerAndNext,
   finishAbacusTest,
+  getFounderAbacusResults,
   checkAbacusTestStatus,
-  getFounderAbacusResults
+  getMyAbacusPerformance
+  
 } = require("../controllers/championshipAbacusController");
 
 const {
@@ -91,6 +93,13 @@ router.get(
     protect,
     requireChampionshipParticipant,
     checkAbacusTestStatus
+);
+
+router.get(
+    "/my-performance",
+    protect,
+    requireChampionshipParticipant,
+    getMyAbacusPerformance
 );
 
 module.exports = router;

@@ -743,3 +743,73 @@ exports.checkAbacusTestStatus = async (req, res) => {
         });
     }
 };
+
+
+// =====================================================
+// PARTICIPANT - MY ABACUS PERFORMANCE
+// =====================================================
+
+exports.getMyAbacusPerformance = async (req, res) => {
+
+    try {
+
+        const participantId = req.user.studentId || req.user.email;
+
+        if (
+            req.user.accountType !== "championship" ||
+            !participantId ||
+            !String(participantId).startsWith("PSC26-")
+        ) {
+            return res.status(403).json({
+                success: false,
+                message: "Only championship participants can access this performance."
+            });
+        }
+
+        const attempt = await ChampionshipAbacusAttempt.findOne({
+            participant: req.user._id,
+            level: "Level 1",
+            status: { $in: ["completed", "timedOut"] }
+        });
+
+        if (!attempt) {
+            return res.status(404).json({
+                success: false,
+                message: "No completed Abacus test performance found."
+            });
+        }
+
+        const accuracy = attempt.totalQuestions > 0
+            ? Math.round((attempt.correctCount / attempt.totalQuestions) * 100)
+            : 0;
+
+        return res.status(200).json({
+            success: true,
+            performance: {
+                participantId: attempt.participantId,
+                level: attempt.level,
+                totalQuestions: attempt.totalQuestions,
+                correctCount: attempt.correctCount,
+                wrongCount: attempt.wrongCount,
+                unansweredCount: attempt.unansweredCount,
+                totalMarks: attempt.totalMarks,
+                accuracy: accuracy,
+                durationFormatted: attempt.durationFormatted,
+                startTime: attempt.startTime,
+                endTime: attempt.endTime,
+                status: attempt.status
+            }
+        });
+
+    } catch (error) {
+
+        console.error("My Abacus performance error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to load your performance."
+        });
+
+    }
+
+};
