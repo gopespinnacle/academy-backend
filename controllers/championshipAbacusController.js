@@ -436,12 +436,26 @@ exports.submitAbacusAnswerAndNext = async (req, res) => {
       });
     }
 
-    return res.status(200).json({
-      success: true,
-      message: "Question locked successfully.",
-      nextQuestionIndex: attempt.currentQuestionIndex,
-      testFinished: false
-    });
+    const nextIndex = attempt.currentQuestionIndex;
+const nextQuestion = attempt.questions[nextIndex];
+
+const remainingSeconds = Math.max(
+  0,
+  attempt.durationSeconds -
+    Math.floor((Date.now() - attempt.startTime.getTime()) / 1000)
+);
+
+return res.status(200).json({
+  success: true,
+  message: "Question locked successfully.",
+  nextQuestionIndex: nextIndex,
+  questionIndex: nextIndex,
+  questionNumber: nextIndex + 1,
+  totalQuestions: attempt.totalQuestions,
+  questionText: nextQuestion.questionText,
+  remainingSeconds,
+  testFinished: false
+});
 
   } catch (error) {
     console.error("Abacus answer submission error:", error);
