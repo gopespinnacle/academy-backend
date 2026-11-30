@@ -92,7 +92,7 @@ const requireChampionshipParticipant = (req, res, next) => {
     }
 
     // Accept studentId OR participant ID stored in email
-    const participantId = req.user.studentId || req.user.email;
+    const participantId = !req.user.studentId || req.user.email;
 
     if (
         !participantId ||
