@@ -66,14 +66,33 @@ const authorize = (...roles) => {
 
 
 const requireChampionshipParticipant = (req, res, next) => {
+    if (!req.user) {
+        return res.status(403).json({
+            success: false,
+            message: "Authentication required."
+        });
+    }
+
     if (
-        !req.user ||
-        req.user.accountType !== "championship" ||
-        !req.user.studentId
+        req.user.role !== "student" ||
+        req.user.accountType !== "championship"
     ) {
         return res.status(403).json({
             success: false,
             message: "Access restricted to championship participants."
+        });
+    }
+
+    // Accept studentId OR participant ID stored in email
+    const participantId = req.user.studentId || req.user.email;
+
+    if (
+        !participantId ||
+        !String(participantId).startsWith("PSC26-")
+    ) {
+        return res.status(403).json({
+            success: false,
+            message: "Invalid championship participant."
         });
     }
 
