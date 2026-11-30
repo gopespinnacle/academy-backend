@@ -73,6 +73,14 @@ const requireChampionshipParticipant = (req, res, next) => {
         });
     }
 
+    console.log("CHAMPIONSHIP AUTH DEBUG:", {
+    userId: String(req.user._id),
+    role: req.user.role,
+    accountType: req.user.accountType,
+    studentId: req.user.studentId,
+    email: req.user.email
+});
+
     if (
         req.user.role !== "student" ||
         req.user.accountType !== "championship"
