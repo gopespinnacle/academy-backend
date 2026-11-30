@@ -128,16 +128,19 @@ exports.getAbacusQuestionCount = async (req, res) => {
 // Start or resume a Level 1 Abacus test
 exports.startAbacusTest = async (req, res) => {
   try {
-    // Only championship participants can start
-    if (
-      req.user.accountType !== "championship" ||
-      !req.user.studentId
-    ) {
-      return res.status(403).json({
-        success: false,
-        message: "Only championship participants can access this test."
-      });
-    }
+    //// Only championship participants can start
+const participantId = req.user.studentId || req.user.email;
+
+if (
+  req.user.accountType !== "championship" ||
+  !participantId ||
+  !String(participantId).startsWith("PSC26-")
+) {
+  return res.status(403).json({
+    success: false,
+    message: "Only championship participants can access this test."
+  });
+}
 
     const level = "Level 1";
 
@@ -218,7 +221,7 @@ exports.startAbacusTest = async (req, res) => {
 
     const attempt = await ChampionshipAbacusAttempt.create({
       participant: req.user._id,
-      participantId: req.user.studentId,
+      participantId: participantId,
       level,
       questions,
       answers,
