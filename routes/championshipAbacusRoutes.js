@@ -9,7 +9,8 @@ const {
   startAbacusTest,
   getCurrentAbacusQuestion,
   submitAbacusAnswerAndNext,
-  finishAbacusTest
+  finishAbacusTest,
+  getFounderAbacusResults
 } = require("../controllers/championshipAbacusController");
 
 const {
@@ -68,11 +69,20 @@ router.post(
 );
 
 // Finish Abacus test and save results
+// Finish Abacus test and save results
 router.post(
   "/finish",
   protect,
   requireChampionshipParticipant,
   finishAbacusTest
+);
+
+// Founder/Admin - View all Abacus results
+router.get(
+  "/founder-results",
+  protect,
+  authorize("founder", "admin"),
+  getFounderAbacusResults
 );
 
 module.exports = router;

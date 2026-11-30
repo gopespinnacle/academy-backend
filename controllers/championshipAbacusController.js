@@ -609,3 +609,73 @@ exports.finishAbacusTest = async (req, res) => {
     });
   }
 };
+
+// =====================================================
+// FOUNDER - VIEW ABACUS TEST RESULTS
+// =====================================================
+
+exports.getFounderAbacusResults = async (req, res) => {
+
+    try {
+
+        const attempts = await ChampionshipAbacusAttempt.find()
+            .sort({ endTime: -1, startTime: -1 })
+            .populate("participant", "name email studentId");
+
+        const results = attempts.map(attempt => {
+
+            return {
+                attemptId: attempt._id,
+
+                participantId:
+                    attempt.participantId ||
+                    attempt.participant?.studentId ||
+                    attempt.participant?.email ||
+                    "Unknown",
+
+                participantName:
+                    attempt.participant?.name ||
+                    "Unknown Participant",
+
+                level: attempt.level,
+
+                totalQuestions: attempt.totalQuestions,
+
+                correctCount: attempt.correctCount,
+
+                wrongCount: attempt.wrongCount,
+
+                unansweredCount: attempt.unansweredCount,
+
+                totalMarks: attempt.totalMarks,
+
+                durationFormatted: attempt.durationFormatted,
+
+                startTime: attempt.startTime,
+
+                endTime: attempt.endTime,
+
+                status: attempt.status
+
+            };
+
+        });
+
+        return res.status(200).json({
+            success: true,
+            count: results.length,
+            results
+        });
+
+    } catch (error) {
+
+        console.error("Founder Abacus results error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to load Abacus results."
+        });
+
+    }
+
+};
