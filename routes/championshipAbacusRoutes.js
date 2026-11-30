@@ -12,7 +12,8 @@ const {
   finishAbacusTest,
   getFounderAbacusResults,
   checkAbacusTestStatus,
-  getMyAbacusPerformance
+  getMyAbacusPerformance,
+deleteAbacusAttempt
   
 } = require("../controllers/championshipAbacusController");
 
@@ -86,6 +87,14 @@ router.get(
   protect,
   authorize("founder", "admin"),
   getFounderAbacusResults
+);
+
+// Founder/Admin - Delete Abacus attempt
+router.delete(
+  "/delete-attempt/:attemptId",
+  protect,
+  authorize("founder", "admin"),
+  deleteAbacusAttempt
 );
 
 router.get(

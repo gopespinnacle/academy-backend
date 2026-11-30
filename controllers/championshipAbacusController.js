@@ -698,6 +698,59 @@ exports.getFounderAbacusResults = async (req, res) => {
 
 
 // =====================================================
+// FOUNDER - DELETE ABACUS ATTEMPT
+// =====================================================
+
+exports.deleteAbacusAttempt = async (req, res) => {
+    try {
+
+        const { password } = req.body;
+        const { attemptId } = req.params;
+
+        // Server-side password verification
+        if (password !== "613500") {
+            return res.status(401).json({
+                success: false,
+                message: "Incorrect founder password."
+            });
+        }
+
+        if (!attemptId) {
+            return res.status(400).json({
+                success: false,
+                message: "Attempt ID is required."
+            });
+        }
+
+        const attempt = await ChampionshipAbacusAttempt.findById(attemptId);
+
+        if (!attempt) {
+            return res.status(404).json({
+                success: false,
+                message: "Abacus attempt not found."
+            });
+        }
+
+        await ChampionshipAbacusAttempt.findByIdAndDelete(attemptId);
+
+        return res.status(200).json({
+            success: true,
+            message: "Abacus attempt deleted successfully."
+        });
+
+    } catch (error) {
+
+        console.error("Delete Abacus attempt error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to delete Abacus attempt."
+        });
+
+    }
+};
+
+// =====================================================
 // CHECK PARTICIPANT ABACUS TEST STATUS
 // =====================================================
 
