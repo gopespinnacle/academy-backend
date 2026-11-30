@@ -176,6 +176,22 @@ if (
       });
     }
 
+
+        // Prevent participants from attempting the test again
+    const completedAttempt = await ChampionshipAbacusAttempt.findOne({
+      participant: req.user._id,
+      level,
+      status: { $in: ["completed", "timedOut"] }
+    });
+
+    if (completedAttempt) {
+      return res.status(403).json({
+        success: false,
+        alreadySubmitted: true,
+        message: "You have already submitted your Abacus test. You cannot attempt it again."
+      });
+    }
+
     // Fetch active questions from database
     const questionBank = await ChampionshipAbacusQuestion.find({
       level,
@@ -678,4 +694,52 @@ exports.getFounderAbacusResults = async (req, res) => {
 
     }
 
+};
+
+
+// =====================================================
+// CHECK PARTICIPANT ABACUS TEST STATUS
+// =====================================================
+
+exports.checkAbacusTestStatus = async (req, res) => {
+    try {
+
+        const participantId = req.user.studentId || req.user.email;
+
+        if (
+            req.user.accountType !== "championship" ||
+            !participantId ||
+            !String(participantId).startsWith("PSC26-")
+        ) {
+            return res.status(403).json({
+                success: false,
+                message: "Only championship participants can access this test."
+            });
+        }
+
+        const level = "Level 1";
+
+        const attempt = await ChampionshipAbacusAttempt.findOne({
+            participant: req.user._id,
+            level,
+            status: { $in: ["completed", "timedOut"] }
+        });
+
+        return res.status(200).json({
+            success: true,
+            alreadySubmitted: !!attempt,
+            message: attempt
+                ? "You have already submitted your Abacus test."
+                : "Test is available."
+        });
+
+    } catch (error) {
+
+        console.error("Abacus test status error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to check test status."
+        });
+    }
 };
