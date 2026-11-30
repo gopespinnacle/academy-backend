@@ -365,8 +365,8 @@ if (user.mustChangePassword === true) {
                     registrationStatus: "Confirmed",
                     "payment.status": "Verified"
                 }).select(
-                    "studentName grade competitions participantId registrationStatus registeredAt createdAt"
-                );
+    "studentName grade competitions participantId registrationStatus registeredAt createdAt parentEmail parentPhone parentName"
+)
 
             if (!registration) {
                 return res.status(404).json({
