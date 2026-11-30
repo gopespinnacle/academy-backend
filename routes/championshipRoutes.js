@@ -376,16 +376,22 @@ if (user.mustChangePassword === true) {
             }
 
             res.json({
-                success: true,
-                participant: {
-                    studentName: registration.studentName,
-                    grade: registration.grade,
-                    participantId: registration.participantId,
-                    competitions: registration.competitions,
-                    registrationStatus: registration.registrationStatus,
-                    eventDate: "December 27, 2026"
-                }
-            });
+    success: true,
+    participant: {
+        studentName: registration.studentName,
+        grade: registration.grade,
+        participantId: registration.participantId,
+
+        email: registration.parentEmail,
+        mobile: registration.parentPhone,
+
+        parentName: registration.parentName,
+
+        competitions: registration.competitions,
+        registrationStatus: registration.registrationStatus,
+        eventDate: "December 27, 2026"
+    }
+});
 
         } catch (error) {
 
