@@ -509,6 +509,39 @@ const teacher = new User({
     }
 });
 
+/* ================= GET ADMINS ================= */
+
+router.get(
+    "/admins",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+        try {
+
+            const admins = await User.find({
+                role: "admin"
+            })
+            .select("name adminId adminEmail mobile address createdAt")
+            .sort({ createdAt: 1 });
+
+            res.json({
+                success: true,
+                admins
+            });
+
+        } catch (error) {
+
+            console.error("GET ADMINS ERROR:", error);
+
+            res.status(500).json({
+                success: false,
+                message: "Error loading Admin list."
+            });
+
+        }
+    }
+);
+
 /* ================= GET TEACHERS ================= */
 
 router.get("/teachers", founderController.getTeachers);
