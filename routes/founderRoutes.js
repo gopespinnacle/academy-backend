@@ -3435,6 +3435,95 @@ router.delete("/category/:id", async(req,res)=>{
 });
 
 
+/* ==========================================
+   FOUNDER - UPDATE TEACHER UPI DETAILS
+========================================== */
+
+router.put(
+    "/teacher/:id/upi-details",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+        try {
+            const { upiId, upiName } = req.body;
+
+            const teacher = await User.findOne({
+                _id: req.params.id,
+                role: "teacher"
+            });
+
+            if (!teacher) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Teacher not found."
+                });
+            }
+
+            const cleanUpiId = String(upiId || "")
+                .trim()
+                .toLowerCase();
+
+            const cleanUpiName = String(upiName || "")
+                .trim();
+
+            // Allow clearing UPI details
+            if (cleanUpiId && !/^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(cleanUpiId)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Please enter a valid UPI ID."
+                });
+            }
+
+            if (cleanUpiId && !cleanUpiName) {
+                return res.status(400).json({
+                    success: false,
+                    message: "UPI account holder name is required."
+                });
+            }
+
+            const changed = teacher.upiId !== cleanUpiId;
+
+            teacher.upiId = cleanUpiId;
+            teacher.upiName = cleanUpiName;
+
+            // Changing UPI ID resets verification
+            if (changed) {
+                teacher.upiVerified = false;
+            }
+
+            teacher.upiUpdatedAt = cleanUpiId
+                ? new Date()
+                : null;
+
+            await teacher.save();
+
+            return res.json({
+                success: true,
+                message: "Teacher UPI details updated successfully.",
+                teacher: {
+                    id: teacher._id,
+                    teacherId: teacher.teacherId,
+                    name: teacher.name,
+                    upiId: teacher.upiId,
+                    upiName: teacher.upiName,
+                    upiVerified: teacher.upiVerified,
+                    upiUpdatedAt: teacher.upiUpdatedAt
+                }
+            });
+
+        } catch (error) {
+            console.error("UPDATE TEACHER UPI ERROR:", error);
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to update teacher UPI details."
+            });
+        }
+    }
+);
+
+
+
 router.get("/teacher/:id", async (req,res)=>{
     try{
 

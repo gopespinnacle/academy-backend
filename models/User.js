@@ -153,6 +153,32 @@ const userSchema = new mongoose.Schema({
         default: ""
     },
 
+
+    // ================= TEACHER UPI PAYMENT DETAILS =================
+
+    upiId: {
+        type: String,
+        default: "",
+        trim: true
+    },
+
+    upiName: {
+        type: String,
+        default: "",
+        trim: true
+    },
+
+    upiVerified: {
+        type: Boolean,
+        default: false
+    },
+
+    upiUpdatedAt: {
+        type: Date,
+        default: null
+    },
+
+
     // ================= TEACHER / FINANCE =================
 
     monthlyFee: {
