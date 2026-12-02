@@ -1,3 +1,4 @@
+const WhatsAppFormData = require("form-data");
 console.log("FOUNDER ROUTES LOADED");
 console.log("🔥 ADMISSION ROUTE FILE LOADED");
 const fs = require("fs");
@@ -5529,5 +5530,206 @@ router.get(
 
     }
 );
+
+/*
+=========================================================
+FOUNDER - SEND TEACHER SALARY PAYSLIP THROUGH WHATSAPP
+Template: teacher_salary_payslip
+Header: DOCUMENT
+Body variables:
+1. Teacher Name
+2. Teacher ID
+3. Salary Month
+4. Salary Amount
+=========================================================
+
+ADD THIS IMPORT near the other imports at the top of founderRoutes.js:
+const WhatsAppFormData = require("form-data");
+
+INSERT THIS ROUTE before: module.exports = router;
+It reuses feeReceiptUpload (already declared in this file).
+*/
+
+router.post(
+    "/send-teacher-salary-payslip",
+    protect,
+    authorize("founder"),
+    feeReceiptUpload.single("payslip"),
+    async (req, res) => {
+        try {
+            const { teacherId, salaryMonth, salaryAmount } = req.body;
+
+            if (!teacherId || !salaryMonth) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Teacher ID and salary month are required."
+                });
+            }
+
+            if (
+                !req.file ||
+                req.file.mimetype !== "application/pdf" ||
+                req.file.buffer.subarray(0, 5).toString() !== "%PDF-"
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "A valid salary payslip PDF is required."
+                });
+            }
+
+            const amount = Number(salaryAmount);
+            if (!Number.isFinite(amount) || amount < 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid salary amount."
+                });
+            }
+
+            const teacher = await User.findOne({
+                teacherId: String(teacherId).trim(),
+                role: "teacher"
+            }).select("name teacherId whatsapp mobile");
+
+            if (!teacher) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Teacher not found."
+                });
+            }
+
+            let phone = String(
+                teacher.whatsapp || teacher.mobile || ""
+            ).replace(/\D/g, "");
+
+            if (/^[6-9]\d{9}$/.test(phone)) {
+                phone = "91" + phone;
+            }
+
+            if (!/^\d{11,15}$/.test(phone)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "A valid teacher WhatsApp number is not saved in this teacher profile."
+                });
+            }
+
+            if (!process.env.PHONE_NUMBER_ID || !process.env.WHATSAPP_TOKEN) {
+                return res.status(500).json({
+                    success: false,
+                    message: "WhatsApp API configuration is missing on the server."
+                });
+            }
+
+            const safeTeacherId = String(teacher.teacherId)
+                .replace(/[^a-zA-Z0-9_-]/g, "_");
+            const safeMonth = String(salaryMonth)
+                .replace(/[^a-zA-Z0-9_-]/g, "_");
+            const filename =
+                req.file.originalname ||
+                `${safeTeacherId}_Salary_${safeMonth}.pdf`;
+
+            const uploadForm = new WhatsAppFormData();
+            uploadForm.append("messaging_product", "whatsapp");
+            uploadForm.append("file", req.file.buffer, {
+                filename,
+                contentType: "application/pdf"
+            });
+
+            const uploadResponse = await axios.post(
+                `https://graph.facebook.com/v18.0/${process.env.PHONE_NUMBER_ID}/media`,
+                uploadForm,
+                {
+                    headers: {
+                        ...uploadForm.getHeaders(),
+                        Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`
+                    },
+                    maxBodyLength: Infinity
+                }
+            );
+
+            const mediaId = uploadResponse.data?.id;
+            if (!mediaId) {
+                throw new Error("WhatsApp did not return a PDF media ID.");
+            }
+
+            const sendResponse = await axios.post(
+                `https://graph.facebook.com/v18.0/${process.env.PHONE_NUMBER_ID}/messages`,
+                {
+                    messaging_product: "whatsapp",
+                    to: phone,
+                    type: "template",
+                    template: {
+                        name: "teacher_salary_payslip",
+                        language: { code: "en" },
+                        components: [
+                            {
+                                type: "header",
+                                parameters: [
+                                    {
+                                        type: "document",
+                                        document: {
+                                            id: mediaId,
+                                            filename
+                                        }
+                                    }
+                                ]
+                            },
+                            {
+                                type: "body",
+                                parameters: [
+                                    {
+                                        type: "text",
+                                        text: String(teacher.name || "Teacher")
+                                    },
+                                    {
+                                        type: "text",
+                                        text: String(teacher.teacherId)
+                                    },
+                                    {
+                                        type: "text",
+                                        text: String(salaryMonth)
+                                    },
+                                    {
+                                        type: "text",
+                                        text: amount.toLocaleString("en-IN")
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                },
+                {
+                    headers: {
+                        Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}`,
+                        "Content-Type": "application/json"
+                    }
+                }
+            );
+
+            return res.status(200).json({
+                success: true,
+                message: "Teacher salary payslip submitted to WhatsApp successfully.",
+                teacherId: teacher.teacherId,
+                sentTo: phone,
+                messageId: sendResponse.data?.messages?.[0]?.id || null,
+                sentAt: new Date()
+            });
+
+        } catch (error) {
+            console.error(
+                "TEACHER SALARY PAYSLIP WHATSAPP ERROR:",
+                error.response?.data || error.message
+            );
+
+            return res.status(500).json({
+                success: false,
+                message:
+                    error.response?.data?.error?.message ||
+                    error.message ||
+                    "Unable to send teacher salary payslip through WhatsApp."
+            });
+        }
+    }
+);
+
 
 module.exports = router;
