@@ -6,7 +6,8 @@ console.log("Secret:", process.env.AWS_SECRET_KEY ? "YES" : "NO");
 const {
     S3Client,
     PutObjectCommand,
-    DeleteObjectCommand
+    DeleteObjectCommand,
+    GetObjectCommand
 } = require("@aws-sdk/client-s3");
 
 const {
@@ -102,5 +103,33 @@ exports.getUploadUrl = async (fileName, contentType) => {
 `https://${process.env.AWS_BUCKET}.s3.${process.env.AWS_REGION}.amazonaws.com/${key}`
 
     };
+
+};
+
+exports.getFileUrl = async (
+    key,
+    expiresIn = 300,
+    disposition = "inline"
+) => {
+
+    const command = new GetObjectCommand({
+
+        Bucket: process.env.AWS_BUCKET,
+
+        Key: key,
+
+        ResponseContentDisposition: disposition
+
+    });
+
+    const url = await getSignedUrl(
+        client,
+        command,
+        {
+            expiresIn
+        }
+    );
+
+    return url;
 
 };

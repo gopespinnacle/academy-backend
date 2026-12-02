@@ -193,6 +193,9 @@ const studentRoutes =
     const adminWeeklyParentCallRoutes =
     require("./routes/adminWeeklyParentCallRoutes");
 
+    const weeklyAssessmentRoutes =
+    require("./routes/weeklyAssessmentRoutes");
+
     const studentMaterialRoutes = require("./routes/studentMaterialRoutes");
 
        
@@ -489,6 +492,16 @@ app.use(
 app.use(
     "/api/teacher-assessment",
     teacherAssessmentRoutes
+);
+
+
+// =========================================================
+// WEEKLY ASSESSMENT MODULE
+// =========================================================
+
+app.use(
+    "/api/weekly-assessment",
+    weeklyAssessmentRoutes
 );
 
 // =========================================================
