@@ -1719,11 +1719,15 @@ router.get(
             }
 
             // Get all students
-            const students = await User.find({
-                role: "student"
-            }).sort({
-                name: 1
-            });
+            
+// Get only students who have a monthly fee greater than zero
+const students = await User.find({
+    role: "student",
+    monthlyFee: { $gt: 0 }
+}).sort({
+    name: 1
+});
+
 
             // Get existing fee records for selected month
             const feeRecords = await MonthlyFee.find({
