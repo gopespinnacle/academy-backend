@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 
 const monthlyFeeSchema = new mongoose.Schema({
@@ -46,34 +47,34 @@ const monthlyFeeSchema = new mongoose.Schema({
 
     // ================= DISTRIBUTION =================
 
-teacherFee: {
-    type: Number,
-    default: 0
-},
+    teacherFee: {
+        type: Number,
+        default: 0
+    },
 
-teacherFees: [
-    {
-        teacher: {
-            type: mongoose.Schema.Types.ObjectId,
-            ref: "User"
-        },
+    teacherFees: [
+        {
+            teacher: {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: "User"
+            },
 
-        teacherName: {
-            type: String,
-            default: ""
-        },
+            teacherName: {
+                type: String,
+                default: ""
+            },
 
-        amount: {
-            type: Number,
-            default: 0
+            amount: {
+                type: Number,
+                default: 0
+            }
         }
-    }
-],
+    ],
 
-academyFee: {
-    type: Number,
-    default: 0
-},
+    academyFee: {
+        type: Number,
+        default: 0
+    },
 
     // ================= PAYMENT =================
 
@@ -95,6 +96,29 @@ academyFee: {
     paymentReference: {
         type: String,
         default: ""
+    },
+
+    // ================= WHATSAPP FEE RECEIPT TRACKING =================
+
+    whatsappReceiptStatus: {
+        type: String,
+        enum: ["Not Sent", "Sending", "Sent", "Failed"],
+        default: "Not Sent"
+    },
+
+    whatsappReceiptSentAt: {
+        type: Date,
+        default: null
+    },
+
+    whatsappReceiptNumber: {
+        type: String,
+        default: ""
+    },
+
+    whatsappReceiptError: {
+        type: String,
+        default: ""
     }
 
 }, {
@@ -102,7 +126,10 @@ academyFee: {
 });
 
 
+// ================= INDEX =================
+
 // One monthly fee record per student
+
 monthlyFeeSchema.index(
     {
         student: 1,
@@ -115,5 +142,6 @@ monthlyFeeSchema.index(
 );
 
 
-module.exports =
-mongoose.model("MonthlyFee", monthlyFeeSchema);
+// ================= EXPORT =================
+
+module.exports = mongoose.model("MonthlyFee", monthlyFeeSchema);

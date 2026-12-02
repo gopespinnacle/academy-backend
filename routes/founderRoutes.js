@@ -18,6 +18,7 @@ const PeriodAssignment = require("../models/PeriodAssignment");
 const PeriodChapter =
 require("../models/PeriodChapter");
 const axios = require("axios");
+const multer = require("multer");
 
 const express = require("express");
 const router = express.Router();
@@ -42,8 +43,10 @@ const {
 } = require("../services/teacherSalaryReceipt");
 
 const {
-    sendWhatsAppDocument
+    sendWhatsAppDocument,
+    sendFeeReceiptTemplate
 } = require("../services/sendWhatsApp");
+
 const TeacherLeave = require("../models/TeacherLeave");
 const DailyClassRegister =
     require("../models/DailyClassRegister");
@@ -73,6 +76,26 @@ const { uploadFile } = require("../config/s3");
 
 
 const { protect, authorize } = require("../middleware/authMiddleware");
+
+
+// =============================================
+// FEE RECEIPT PDF UPLOAD
+// =============================================
+
+const feeReceiptUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+        fileSize: 5 * 1024 * 1024
+    },
+    fileFilter: (req, file, cb) => {
+
+        if (file.mimetype !== "application/pdf") {
+            return cb(new Error("Only PDF receipts are allowed"));
+        }
+
+        cb(null, true);
+    }
+});
 
 // Schedule/student mapping compatibility helpers. TeacherSchedule is the primary record;
 // PeriodAssignment mirrors are maintained for legacy live-class, attendance, and leave routes.
@@ -1775,9 +1798,24 @@ router.get(
                             : "",
 
                     feeRecordId:
-                        record
-                            ? record._id
-                            : null
+    record
+        ? record._id
+        : null,
+
+whatsappReceiptStatus:
+    record
+        ? record.whatsappReceiptStatus || "Not Sent"
+        : "Not Sent",
+
+whatsappReceiptSentAt:
+    record
+        ? record.whatsappReceiptSentAt
+        : null,
+
+whatsappReceiptSent:
+    record
+        ? record.whatsappReceiptStatus === "Sent"
+        : false
 
                 };
 
@@ -1844,6 +1882,375 @@ router.get(
 
     }
 );
+
+
+
+/* ==========================================================
+   SEND STUDENT FEE RECEIPT THROUGH WHATSAPP
+========================================================== */
+
+router.post(
+    "/send-fee-receipt-whatsapp",
+
+    protect,
+    authorize("founder"),
+
+    feeReceiptUpload.single("receipt"),
+
+    async (req, res) => {
+
+        let feeRecord = null;
+
+        try {
+
+            // ==========================================
+            // 1. GET FORM DATA
+            // ==========================================
+
+            const {
+                studentId,
+                month,
+                year
+            } = req.body;
+
+
+            const selectedMonth = Number(month);
+            const selectedYear = Number(year);
+
+
+            // ==========================================
+            // 2. VALIDATE PDF
+            // ==========================================
+
+            if (!req.file) {
+
+                return res.status(400).json({
+                    success: false,
+                    message: "Fee receipt PDF is required."
+                });
+
+            }
+
+
+            if (
+                req.file.mimetype !== "application/pdf" ||
+                req.file.buffer.subarray(0, 5).toString() !== "%PDF-"
+            ) {
+
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid PDF receipt."
+                });
+
+            }
+
+
+            // ==========================================
+            // 3. VALIDATE STUDENT AND FEE PERIOD
+            // ==========================================
+
+            if (
+                !studentId ||
+                !Number.isInteger(selectedMonth) ||
+                !Number.isInteger(selectedYear) ||
+                selectedMonth < 1 ||
+                selectedMonth > 12 ||
+                selectedYear < 2000
+            ) {
+
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid student ID, month or year."
+                });
+
+            }
+
+
+            // ==========================================
+            // 4. FIND STUDENT
+            // ==========================================
+
+            const student = await User.findOne({
+
+                role: "student",
+
+                studentId: String(studentId).trim()
+
+            });
+
+
+            if (!student) {
+
+                return res.status(404).json({
+                    success: false,
+                    message: "Student not found."
+                });
+
+            }
+
+
+            // ==========================================
+            // 5. FIND MONTHLY FEE RECORD
+            // ==========================================
+
+            feeRecord = await MonthlyFee.findOne({
+
+                student: student._id,
+
+                month: selectedMonth,
+
+                year: selectedYear
+
+            });
+
+
+            if (!feeRecord) {
+
+                return res.status(404).json({
+                    success: false,
+                    message: "Monthly fee record not found."
+                });
+
+            }
+
+
+            if (Number(feeRecord.feePaid || 0) <= 0) {
+
+                return res.status(400).json({
+                    success: false,
+                    message: "No payment has been recorded for this student."
+                });
+
+            }
+
+
+            // ==========================================
+            // 6. GET PARENT WHATSAPP NUMBER
+            // ==========================================
+
+            let parentPhone =
+
+                student.parentWhatsapp ||
+
+                student.parentMobile ||
+
+                student.whatsapp ||
+
+                student.mobile ||
+
+                "";
+
+
+            parentPhone = String(parentPhone)
+                .replace(/\D/g, "");
+
+
+            // Add India country code if it is a 10-digit number
+
+            if (/^[6-9]\d{9}$/.test(parentPhone)) {
+
+                parentPhone = "91" + parentPhone;
+
+            }
+
+
+            if (!/^\d{11,15}$/.test(parentPhone)) {
+
+                return res.status(400).json({
+
+                    success: false,
+
+                    message: "Valid parent WhatsApp number is not available."
+
+                });
+
+            }
+
+
+            // ==========================================
+            // 7. PREPARE TEMPLATE PARAMETERS
+            // ==========================================
+
+            const monthNames = [
+
+                "January",
+                "February",
+                "March",
+                "April",
+                "May",
+                "June",
+                "July",
+                "August",
+                "September",
+                "October",
+                "November",
+                "December"
+
+            ];
+
+
+            const parentName =
+                student.parentName || "Parent";
+
+
+            const studentName =
+                student.name || "Student";
+
+
+            const feeMonth =
+                `${monthNames[selectedMonth - 1]} ${selectedYear}`;
+
+
+            const amountPaid =
+                Number(feeRecord.feePaid)
+                    .toLocaleString("en-IN");
+
+
+            const paymentDate =
+                feeRecord.paymentDate
+
+                    ? new Date(feeRecord.paymentDate)
+                        .toLocaleDateString("en-IN")
+
+                    : new Date()
+                        .toLocaleDateString("en-IN");
+
+
+            // ==========================================
+            // 8. UPDATE STATUS TO SENDING
+            // ==========================================
+
+            feeRecord.whatsappReceiptStatus = "Sending";
+
+            feeRecord.whatsappReceiptNumber = parentPhone;
+
+            feeRecord.whatsappReceiptError = "";
+
+            await feeRecord.save();
+
+
+            // ==========================================
+            // 9. SEND PDF USING META TEMPLATE
+            // ==========================================
+
+            const safeStudentId =
+                String(student.studentId)
+                    .replace(/[^a-zA-Z0-9_-]/g, "_");
+
+
+            const filename =
+                req.file.originalname ||
+                `${safeStudentId}_Fee_Receipt_${selectedMonth}_${selectedYear}.pdf`;
+
+
+            const result = await sendFeeReceiptTemplate({
+
+                to: parentPhone,
+
+                pdfBuffer: req.file.buffer,
+
+                filename: filename,
+
+                parentName: parentName,
+
+                studentName: studentName,
+
+                feeMonth: feeMonth,
+
+                amountPaid: amountPaid,
+
+                paymentDate: paymentDate
+
+            });
+
+
+            // ==========================================
+            // 10. SAVE SUCCESS STATUS
+            // ==========================================
+
+            feeRecord.whatsappReceiptStatus = "Sent";
+
+            feeRecord.whatsappReceiptSentAt = new Date();
+
+            feeRecord.whatsappReceiptError = "";
+
+            await feeRecord.save();
+
+
+            return res.status(200).json({
+
+                success: true,
+
+                message: "Fee receipt sent successfully.",
+
+                sentAt: feeRecord.whatsappReceiptSentAt,
+
+                messageId: result.messageId
+
+            });
+
+
+        } catch (error) {
+
+
+            // ==========================================
+            // 11. SAVE FAILURE STATUS
+            // ==========================================
+
+            console.error(
+
+                "FEE RECEIPT WHATSAPP ERROR:",
+
+                error.response?.data || error.message
+
+            );
+
+
+            if (feeRecord) {
+
+                feeRecord.whatsappReceiptStatus = "Failed";
+
+                feeRecord.whatsappReceiptError = String(
+
+                    error.response?.data?.error?.message ||
+
+                    error.message ||
+
+                    "WhatsApp sending failed."
+
+                ).substring(0, 500);
+
+
+                await feeRecord.save().catch(saveError => {
+
+                    console.error(
+                        "FEE RECEIPT STATUS SAVE ERROR:",
+                        saveError.message
+                    );
+
+                });
+
+            }
+
+
+            return res.status(500).json({
+
+                success: false,
+
+                message:
+
+                    error.response?.data?.error?.message ||
+
+                    "Unable to send fee receipt through WhatsApp."
+
+            });
+
+        }
+
+    }
+
+);
+
 
 /* ================= SAVE MONTHLY FEE ================= */
 
@@ -3624,7 +4031,6 @@ router.delete("/admission/:id", async (req, res) => {
 
 
 
-const multer = require("multer");
 const path = require("path");
 const stream = require("stream");
 const { google } = require("googleapis");
