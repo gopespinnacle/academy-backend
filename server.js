@@ -413,6 +413,17 @@ app.set("io", io);
 registerMeetingSocket(io);
 
 
+
+// =========================================================
+// GPA WEBRTC — SIGNALING ENGINE
+// =========================================================
+
+const registerWebRTCSignaling =
+    require("./routes/webrtc-signaling");
+
+registerWebRTCSignaling(io);
+
+
 // =========================================================
 // TEST
 // =========================================================
