@@ -17,6 +17,7 @@ const ChampionshipRegistration =
 const {
     sendChampionshipOTP,
     sendWhatsAppMessage,
+    sendWhatsAppTemplate,
     sendChampionshipRegistrationAck,
     sendWhatsAppDocument
 } = require("../services/whatsappService");
@@ -197,7 +198,7 @@ if (uniqueCompetitionNames.size !== competitions.length) {
 }
 
             // Calculate fee on the server
-            const feePerCompetition = 199;
+            const feePerCompetition = 249;
 
             const totalAmount =
                 competitions.length * feePerCompetition;
@@ -280,6 +281,47 @@ try {
     console.error(
         "Championship acknowledgement error:",
         whatsappError.message
+    );
+
+}
+
+// Send new registration notification to Founder
+try {
+
+    const founderPhone = "919566911472";
+
+    const founderCompetitions = registration.competitions
+        .map(item =>
+            item.competition + " (" + item.category + ")"
+        )
+        .join(", ");
+
+    const founderWhatsAppResult =
+        await sendWhatsAppTemplate(
+            founderPhone,
+            [
+                registration.studentName,
+                registration.parentName,
+                registration.parentPhone,
+                founderCompetitions,
+                String(registration.totalAmount),
+                "Pending Verification"
+            ],
+            "championship_founder_registration"
+        );
+
+    if (!founderWhatsAppResult.success) {
+        console.error(
+            "Founder WhatsApp notification failed:",
+            founderWhatsAppResult.error
+        );
+    }
+
+} catch (founderWhatsAppError) {
+
+    console.error(
+        "Founder WhatsApp notification error:",
+        founderWhatsAppError.message
     );
 
 }

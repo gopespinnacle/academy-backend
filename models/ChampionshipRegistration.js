@@ -69,9 +69,9 @@ const championshipRegistrationSchema = new mongoose.Schema(
 
         // Registration fee
         feePerCompetition: {
-            type: Number,
-            default: 199
-        },
+    type: Number,
+    default: 249
+},
 
         totalAmount: {
             type: Number,
