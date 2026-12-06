@@ -115,12 +115,26 @@ function addParticipant(roomId, participant) {
 
     const room = rooms.get(roomId);
     const userId = String(participant.userId);
+    const role = normalizeRole(participant.role);
+
+    const isManagement =
+        role === "founder" ||
+        role === "admin";
 
     room.set(userId, {
         userId,
         socketId: participant.socketId,
         name: participant.name || "Participant",
-        role: normalizeRole(participant.role),
+        role,
+
+        // Founder/Admin have management access.
+        isManagement,
+
+        // All authorized classroom roles can use
+        // microphone and camera.
+        canPublishAudio: true,
+        canPublishVideo: true,
+
         joinedAt: new Date().toISOString()
     });
 

@@ -1,6 +1,7 @@
 
 const ChampionshipAbacusQuestion = require("../models/ChampionshipAbacusQuestion");
 const ChampionshipAbacusAttempt = require("../models/ChampionshipAbacusAttempt");
+const ChampionshipRegistration = require("../models/ChampionshipRegistration");
 
 // Import or update Abacus questions
 exports.importAbacusQuestions = async (req, res) => {
@@ -142,7 +143,32 @@ if (
   });
 }
 
-    const level = "Level 1";
+    // Get participant's registered Abacus level
+const registration = await ChampionshipRegistration.findOne({
+  participantUser: req.user._id,
+  registrationStatus: "Confirmed",
+  "competitions.competition": "Abacus"
+});
+
+if (!registration) {
+  return res.status(404).json({
+    success: false,
+    message: "Abacus registration not found."
+  });
+}
+
+const abacusSelection = registration.competitions.find(
+  item => item.competition === "Abacus"
+);
+
+if (!abacusSelection || !abacusSelection.category) {
+  return res.status(400).json({
+    success: false,
+    message: "Your registered Abacus level was not found."
+  });
+}
+
+const level = abacusSelection.category;
 
     // Check for an existing active attempt
     const existingAttempt =
@@ -770,7 +796,31 @@ exports.checkAbacusTestStatus = async (req, res) => {
             });
         }
 
-        const level = "Level 1";
+        const registration = await ChampionshipRegistration.findOne({
+  participantUser: req.user._id,
+  registrationStatus: "Confirmed",
+  "competitions.competition": "Abacus"
+});
+
+if (!registration) {
+  return res.status(404).json({
+    success: false,
+    message: "Abacus registration not found."
+  });
+}
+
+const abacusSelection = registration.competitions.find(
+  item => item.competition === "Abacus"
+);
+
+if (!abacusSelection || !abacusSelection.category) {
+  return res.status(400).json({
+    success: false,
+    message: "Your registered Abacus level was not found."
+  });
+}
+
+const level = abacusSelection.category;
 
         const attempt = await ChampionshipAbacusAttempt.findOne({
             participant: req.user._id,
@@ -819,11 +869,35 @@ exports.getMyAbacusPerformance = async (req, res) => {
             });
         }
 
-        const attempt = await ChampionshipAbacusAttempt.findOne({
-            participant: req.user._id,
-            level: "Level 1",
-            status: { $in: ["completed", "timedOut"] }
-        });
+        const registration = await ChampionshipRegistration.findOne({
+    participantUser: req.user._id,
+    registrationStatus: "Confirmed",
+    "competitions.competition": "Abacus"
+});
+
+if (!registration) {
+    return res.status(404).json({
+        success: false,
+        message: "Abacus registration not found."
+    });
+}
+
+const abacusSelection = registration.competitions.find(
+    item => item.competition === "Abacus"
+);
+
+if (!abacusSelection || !abacusSelection.category) {
+    return res.status(400).json({
+        success: false,
+        message: "Registered Abacus level not found."
+    });
+}
+
+const attempt = await ChampionshipAbacusAttempt.findOne({
+    participant: req.user._id,
+    level: abacusSelection.category,
+    status: { $in: ["completed", "timedOut"] }
+});
 
         if (!attempt) {
             return res.status(404).json({

@@ -146,19 +146,41 @@ router.post(
                 "Spotlight Speaker"
             ];
 
-            for (const item of competitions) {
+           const allowedAbacusLevels = [
+    "Level 1",
+    "Level 2",
+    "Level 3",
+    "Level 4",
+    "Level 5",
+    "Level 6",
+    "Level 7",
+    "Level 8"
+];
 
-                if (
-                    !allowedCompetitions.includes(item.competition) ||
-                    !item.category ||
-                    typeof item.category !== "string"
-                ) {
-                    return res.status(400).json({
-                        success: false,
-                        message: "Invalid competition or category"
-                    });
-                }
-            }
+for (const item of competitions) {
+
+    if (
+        !allowedCompetitions.includes(item.competition) ||
+        !item.category ||
+        typeof item.category !== "string"
+    ) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid competition or category"
+        });
+    }
+
+    // Validate Abacus level
+    if (
+        item.competition === "Abacus" &&
+        !allowedAbacusLevels.includes(item.category)
+    ) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid Abacus level. Select Level 1 to Level 8."
+        });
+    }
+}
 
             // Prevent duplicate competition selections
 const selectedCompetitionNames =
