@@ -391,6 +391,125 @@ router.get(
 );
 
 
+// FOUNDER: GRANT OR REVOKE INDIVIDUAL ABACUS TEST PERMISSION
+router.put(
+    "/founder/registrations/:id/abacus-permission",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+
+        try {
+
+            const { enabled } = req.body;
+
+            if (typeof enabled !== "boolean") {
+                return res.status(400).json({
+                    success: false,
+                    message: "Permission must be true or false."
+                });
+            }
+
+            const registration =
+                await ChampionshipRegistration.findOne({
+                    _id: req.params.id,
+                    registrationStatus: "Confirmed",
+                    "payment.status": "Verified",
+                    competitions: {
+                        $elemMatch: {
+                            competition: "Abacus"
+                        }
+                    }
+                });
+
+            if (!registration) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Eligible Abacus registration not found."
+                });
+            }
+
+            registration.abacusTestPermission = enabled;
+
+            await registration.save();
+
+            res.json({
+                success: true,
+                message: enabled
+                    ? "Abacus test permission granted."
+                    : "Abacus test permission revoked.",
+                participantId: registration.participantId,
+                permission: registration.abacusTestPermission
+            });
+
+        } catch (error) {
+
+            console.error(
+                "ABACUS INDIVIDUAL PERMISSION ERROR:",
+                error
+            );
+
+            res.status(500).json({
+                success: false,
+                message: "Unable to update Abacus test permission."
+            });
+
+        }
+
+    }
+);
+
+
+// FOUNDER: GRANT ABACUS TEST PERMISSION TO ALL ELIGIBLE PARTICIPANTS
+router.put(
+    "/founder/registrations/grant-all-abacus-permissions",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+
+        try {
+
+            const result =
+                await ChampionshipRegistration.updateMany(
+                    {
+                        registrationStatus: "Confirmed",
+                        "payment.status": "Verified",
+                        competitions: {
+                            $elemMatch: {
+                                competition: "Abacus"
+                            }
+                        }
+                    },
+                    {
+                        $set: {
+                            abacusTestPermission: true
+                        }
+                    }
+                );
+
+            res.json({
+                success: true,
+                message: "Abacus test permission granted to all eligible participants.",
+                modifiedCount: result.modifiedCount
+            });
+
+        } catch (error) {
+
+            console.error(
+                "ABACUS GRANT ALL PERMISSION ERROR:",
+                error
+            );
+
+            res.status(500).json({
+                success: false,
+                message: "Unable to grant permission to all participants."
+            });
+
+        }
+
+    }
+);
+
+
 /* ==========================================
    PARTICIPANT - VIEW OWN REGISTRATION
 ========================================== */

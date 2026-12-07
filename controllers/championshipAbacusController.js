@@ -147,6 +147,7 @@ if (
 const registration = await ChampionshipRegistration.findOne({
   participantUser: req.user._id,
   registrationStatus: "Confirmed",
+  "payment.status": "Verified",
   "competitions.competition": "Abacus"
 });
 
@@ -154,6 +155,14 @@ if (!registration) {
   return res.status(404).json({
     success: false,
     message: "Abacus registration not found."
+  });
+}
+
+// CHECK FOUNDER'S ABACUS TEST PERMISSION
+if (registration.abacusTestPermission !== true) {
+  return res.status(403).json({
+    success: false,
+    message: "Your Abacus test access has not yet been granted by the Founder."
   });
 }
 
@@ -320,6 +329,22 @@ exports.getCurrentAbacusQuestion = async (req, res) => {
       });
     }
 
+    // VERIFY FOUNDER PERMISSION BEFORE LOADING QUESTIONS
+const registration = await ChampionshipRegistration.findOne({
+  participantUser: req.user._id,
+  registrationStatus: "Confirmed",
+  "payment.status": "Verified",
+  "competitions.competition": "Abacus",
+  abacusTestPermission: true
+});
+
+if (!registration) {
+  return res.status(403).json({
+    success: false,
+    message: "Your Abacus test access has not been granted or has been revoked."
+  });
+}
+
     // Enforce timer on the server
     const elapsedSeconds = Math.floor(
       (Date.now() - attempt.startTime.getTime()) / 1000
@@ -401,6 +426,22 @@ exports.submitAbacusAnswerAndNext = async (req, res) => {
         message: "Active test attempt not found."
       });
     }
+
+    // VERIFY FOUNDER PERMISSION BEFORE ACCEPTING ANSWERS
+const registration = await ChampionshipRegistration.findOne({
+  participantUser: req.user._id,
+  registrationStatus: "Confirmed",
+  "payment.status": "Verified",
+  "competitions.competition": "Abacus",
+  abacusTestPermission: true
+});
+
+if (!registration) {
+  return res.status(403).json({
+    success: false,
+    message: "Your Abacus test access has not been granted or has been revoked."
+  });
+}
 
     // Server-enforced timer
     const elapsedSeconds = Math.floor(
@@ -532,6 +573,22 @@ exports.finishAbacusTest = async (req, res) => {
         message: "Test attempt not found."
       });
     }
+
+    // VERIFY FOUNDER PERMISSION BEFORE FINALISING TEST
+const registration = await ChampionshipRegistration.findOne({
+  participantUser: req.user._id,
+  registrationStatus: "Confirmed",
+  "payment.status": "Verified",
+  "competitions.competition": "Abacus",
+  abacusTestPermission: true
+});
+
+if (!registration) {
+  return res.status(403).json({
+    success: false,
+    message: "Your Abacus test access has not been granted or has been revoked."
+  });
+}
 
     // Return saved results if already finalized
     if (attempt.status !== "started") {
@@ -799,6 +856,7 @@ exports.checkAbacusTestStatus = async (req, res) => {
         const registration = await ChampionshipRegistration.findOne({
   participantUser: req.user._id,
   registrationStatus: "Confirmed",
+  "payment.status": "Verified",
   "competitions.competition": "Abacus"
 });
 
@@ -828,13 +886,16 @@ const level = abacusSelection.category;
             status: { $in: ["completed", "timedOut"] }
         });
 
-        return res.status(200).json({
-            success: true,
-            alreadySubmitted: !!attempt,
-            message: attempt
-                ? "You have already submitted your Abacus test."
-                : "Test is available."
-        });
+       return res.status(200).json({
+    success: true,
+    accessGranted: registration.abacusTestPermission === true,
+    alreadySubmitted: !!attempt,
+    message: registration.abacusTestPermission === true
+        ? (attempt
+            ? "You have already submitted your Abacus test."
+            : "Test is available.")
+        : "Waiting for Founder to grant Abacus test access."
+});
 
     } catch (error) {
 

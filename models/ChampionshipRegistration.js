@@ -143,6 +143,11 @@ participantUser: {
     default: null
 },
 
+abacusTestPermission: {
+    type: Boolean,
+    default: false
+},
+
 loginId: {
     type: String,
     default: ""
