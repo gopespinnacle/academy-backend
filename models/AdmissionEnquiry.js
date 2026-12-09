@@ -1,16 +1,50 @@
+
 const mongoose = require("mongoose");
 
 const AdmissionEnquirySchema = new mongoose.Schema({
 
-    studentName: String,
+    studentName: {
+        type: String,
+        trim: true
+    },
 
-    parentName: String,
+    parentName: {
+        type: String,
+        trim: true
+    },
 
-    grade: String,
+    grade: {
+        type: String,
+        trim: true
+    },
 
-    mobile: String,
+    mobile: {
+        type: String,
+        trim: true
+    },
 
-    courses: [String]
+    courses: {
+        type: [String],
+        default: []
+    },
+
+    // Enquiry approval workflow
+    status: {
+        type: String,
+        enum: ["Pending", "Approved", "Rejected"],
+        default: "Pending"
+    },
+
+    admissionAccount: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "AdmissionAccount",
+        default: null
+    },
+
+    approvedAt: {
+        type: Date,
+        default: null
+    }
 
 }, {
     timestamps: true

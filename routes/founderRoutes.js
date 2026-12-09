@@ -15,6 +15,12 @@ require("../models/Counter");
 const Admission = require("../models/Admission");
 const AdmissionEnquiry =
 require("../models/AdmissionEnquiry");
+
+const AdmissionAccount =
+require("../models/AdmissionAccount");
+
+const bcrypt = require("bcryptjs");
+const crypto = require("crypto");
 const PeriodAssignment = require("../models/PeriodAssignment");
 const PeriodChapter =
 require("../models/PeriodChapter");
@@ -4415,6 +4421,123 @@ router.get("/enquiries", async (req, res) => {
 
 });
 
+// APPROVE ENQUIRY AND CREATE PARENT ADMISSION LOGIN
+router.post("/enquiry/:id/approve", async (req, res) => {
+
+    let createdAccount = null;
+
+    try {
+
+        const enquiry = await AdmissionEnquiry.findById(
+            req.params.id
+        );
+
+        if (!enquiry) {
+            return res.status(404).json({
+                success: false,
+                message: "Enquiry not found"
+            });
+        }
+
+        if (enquiry.status === "Approved" || enquiry.admissionAccount) {
+            return res.status(409).json({
+                success: false,
+                message: "This enquiry has already been approved"
+            });
+        }
+
+        // Generate a unique sequential login ID
+        let number = await AdmissionAccount.countDocuments() + 1;
+        let loginId = "";
+
+        while (true) {
+
+            loginId = "GPA-ENQ-" + String(number).padStart(4, "0");
+
+            const existing = await AdmissionAccount.findOne({
+                loginId
+            });
+
+            if (!existing) break;
+
+            number++;
+        }
+
+        // Generate a temporary password
+        const temporaryPassword =
+            crypto.randomBytes(6).toString("hex");
+
+        // Store only the hashed password
+        const hashedPassword = await bcrypt.hash(
+            temporaryPassword,
+            10
+        );
+
+        // Create parent admission account
+        createdAccount = await AdmissionAccount.create({
+
+            parentName: enquiry.parentName || "Parent",
+
+            loginId,
+
+            password: hashedPassword,
+
+            enquiry: enquiry._id,
+
+            mustChangePassword: true
+
+        });
+
+        // Link the enquiry to the new account
+        enquiry.status = "Approved";
+        enquiry.admissionAccount = createdAccount._id;
+        enquiry.approvedAt = new Date();
+
+        await enquiry.save();
+
+        // Show credentials to Founder only once
+        return res.json({
+
+            success: true,
+
+            message: "Enquiry approved successfully",
+
+            credentials: {
+                loginId,
+                password: temporaryPassword
+            },
+
+            parentName: enquiry.parentName,
+            studentName: enquiry.studentName
+
+        });
+
+    } catch (error) {
+
+        console.error("Enquiry approval error:", error);
+
+        // Remove the newly created account if linking failed
+        if (createdAccount) {
+            try {
+                await AdmissionAccount.findByIdAndDelete(
+                    createdAccount._id
+                );
+            } catch (cleanupError) {
+                console.error(
+                    "Account cleanup error:",
+                    cleanupError
+                );
+            }
+        }
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to approve enquiry"
+        });
+
+    }
+
+});
 
 // DELETE ENQUIRY
 router.delete("/enquiry/:id", async (req, res) => {

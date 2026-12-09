@@ -178,8 +178,38 @@ message: "Scheduled class not found."
 }
 
 // 4. Verify the logged-in user's permission
-let isObserver = false;
 let isAssigned = false;
+
+const isManagement =
+    user.role === "founder" ||
+    user.role === "admin";
+
+if (isManagement) {
+    // Founder/Admin can join any scheduled class.
+    isAssigned = true;
+}
+else if (user.role === "teacher") {
+
+    const isMainTeacher =
+        schedule.teacher &&
+        String(schedule.teacher) === user.userId;
+
+    const isAssistantTeacher =
+        schedule.assistantTeacher &&
+        String(schedule.assistantTeacher) === user.userId;
+
+    isAssigned = Boolean(
+        isMainTeacher || isAssistantTeacher
+    );
+}
+else if (user.role === "student") {
+
+    isAssigned = schedule.assignments.some(
+        assignment =>
+            assignment.student &&
+            String(assignment.student) === user.userId
+    );
+}
 
 if (
 user.role === "founder" ||
@@ -283,14 +313,15 @@ socketManager.getCounts(roomId);
 
 // 9. Confirm the join to this user
 respond({
-success: true,
-roomId,
-periodId: schedule._id.toString(),
-participantId: user.userId,
-isObserver,
-readOnly: isObserver,
-participants,
-counts
+    success: true,
+    roomId,
+    periodId: schedule._id.toString(),
+    participantId: user.userId,
+    isManagement,
+    canPublishAudio: true,
+    canPublishVideo: true,
+    participants,
+    counts
 });
 
 // 10. Notify the other participants
@@ -302,7 +333,7 @@ userId: user.userId,
 socketId: socket.id,
 name: user.name,
 role: user.role,
-isObserver,
+isManagement,
 readOnly: isObserver
 },
 counts
@@ -313,7 +344,7 @@ console.log("GPA WEBRTC ROOM JOIN:", {
 roomId,
 userId: user.userId,
 role: user.role,
-isObserver,
+isManagement,
 timestamp: new Date().toISOString()
 });
 
