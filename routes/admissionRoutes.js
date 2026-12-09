@@ -28,15 +28,18 @@ router.post("/admission", async (req, res) => {
 
         let newAdmission;
 
-        if (
-            studentDOB ||
-            parentMobile ||
-            parentWhatsapp ||
-            parentEmail ||
-            address ||
-            subjects ||
-            selectedPlan
-        ) {
+
+        const isFullAdmission = Boolean(
+    studentDOB ||
+    parentMobile ||
+    parentWhatsapp ||
+    parentEmail ||
+    address ||
+    subjects ||
+    selectedPlan
+);
+
+        if (isFullAdmission) {
 
             // FULL ADMISSION DASHBOARD
             newAdmission = new Admission({
@@ -125,7 +128,7 @@ if (parentPhone.length === 10) {
 
 let parentWhatsAppResult = null;
 
-if (parentPhone) {
+if (isFullAdmission && parentPhone) {
 
     try {
 
