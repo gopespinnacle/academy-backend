@@ -500,6 +500,61 @@ router.put(
     }
 );
 
+// DELETE: Remove a grade-wise drawing topic
+router.delete(
+    "/founder/drawing-topics/:grade",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+
+        try {
+
+            const allowedGrades = [
+                "Grade 5",
+                "Grade 6",
+                "Grade 7",
+                "Grade 8"
+            ];
+
+            const grade = req.params.grade;
+
+            if (!allowedGrades.includes(grade)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid grade."
+                });
+            }
+
+            const deletedTopic =
+                await ChampionshipDrawingTopic.findOneAndDelete({
+                    grade: grade
+                });
+
+            if (!deletedTopic) {
+                return res.status(404).json({
+                    success: false,
+                    message: grade + " drawing topic not found."
+                });
+            }
+
+            return res.json({
+                success: true,
+                message: grade + " drawing topic deleted successfully."
+            });
+
+        } catch (error) {
+
+            console.error("DRAWING TOPIC DELETE ERROR:", error);
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to delete drawing topic."
+            });
+
+        }
+
+    }
+);
 
 // FOUNDER: GRANT OR REVOKE INDIVIDUAL ABACUS TEST PERMISSION
 router.put(
