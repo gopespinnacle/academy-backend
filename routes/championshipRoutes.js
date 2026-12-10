@@ -9,6 +9,9 @@ const multer = require("multer");
 const ChampionshipRegistration =
     require("../models/ChampionshipRegistration");
 
+    const ChampionshipDrawingTopic =
+    require("../models/ChampionshipDrawingTopic");
+
     const User = require("../models/User");
 
     const ChampionshipPasswordOTP =
@@ -390,6 +393,113 @@ router.get(
     }
 );
 
+/* ==========================================
+   FOUNDER - DRAWING TOPIC MANAGEMENT
+========================================== */
+
+// GET: Load all grade-wise drawing topics
+router.get(
+    "/founder/drawing-topics",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+        try {
+            const topics = await ChampionshipDrawingTopic.find()
+                .sort({ grade: 1 });
+
+            return res.json({
+                success: true,
+                topics
+            });
+
+        } catch (error) {
+            console.error("DRAWING TOPIC LOAD ERROR:", error);
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to load drawing topics."
+            });
+        }
+    }
+);
+
+
+// SAVE: Create or update a grade-wise drawing topic
+router.put(
+    "/founder/drawing-topics/:grade",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+        try {
+            const allowedGrades = [
+                "Grade 5",
+                "Grade 6",
+                "Grade 7",
+                "Grade 8"
+            ];
+
+            const grade = req.params.grade;
+
+            const {
+                artStyle,
+                topicTitle,
+                instructions
+            } = req.body;
+
+            if (!allowedGrades.includes(grade)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid grade. Only Grades 5 to 8 are allowed."
+                });
+            }
+
+            if (
+                !artStyle ||
+                !topicTitle ||
+                !instructions
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Please enter the art style, topic title and instructions."
+                });
+            }
+
+            const topic = await ChampionshipDrawingTopic.findOneAndUpdate(
+                { grade },
+                {
+                    $set: {
+                        artStyle: artStyle.trim(),
+                        topicTitle: topicTitle.trim(),
+                        instructions: instructions.trim(),
+                        isPublished: true,
+                        updatedBy: req.user._id
+                    }
+                },
+                {
+                    new: true,
+                    upsert: true,
+                    runValidators: true,
+                    setDefaultsOnInsert: true
+                }
+            );
+
+            return res.json({
+                success: true,
+                message: `${grade} drawing topic saved successfully.`,
+                topic
+            });
+
+        } catch (error) {
+            console.error("DRAWING TOPIC SAVE ERROR:", error);
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to save drawing topic."
+            });
+        }
+    }
+);
+
 
 // FOUNDER: GRANT OR REVOKE INDIVIDUAL ABACUS TEST PERMISSION
 router.put(
@@ -593,6 +703,85 @@ if (user.mustChangePassword === true) {
     }
 );
 
+/* ==========================================
+   PARTICIPANT - GET OWN DRAWING TOPIC
+========================================== */
+
+router.get(
+    "/participant/drawing-topic",
+    protect,
+    authorize("student"),
+    async (req, res) => {
+        try {
+
+            const user = await User.findById(req.user._id);
+
+            if (!user || user.accountType !== "championship") {
+                return res.status(403).json({
+                    success: false,
+                    message: "Championship participants only."
+                });
+            }
+
+            if (user.mustChangePassword === true) {
+                return res.status(403).json({
+                    success: false,
+                    mustChangePassword: true,
+                    message: "Please change your temporary password first."
+                });
+            }
+
+            const registration = await ChampionshipRegistration.findOne({
+                participantUser: user._id,
+                registrationStatus: "Confirmed",
+                "payment.status": "Verified",
+                competitions: {
+                    $elemMatch: {
+                        competition: "Drawing"
+                    }
+                }
+            });
+
+            if (!registration) {
+                return res.status(404).json({
+                    success: false,
+                    message: "No confirmed Drawing Competition registration found."
+                });
+            }
+
+            const topic = await ChampionshipDrawingTopic.findOne({
+                grade: registration.grade,
+                isPublished: true
+            });
+
+            if (!topic) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Your Founder has not published the drawing topic yet."
+                });
+            }
+
+            return res.json({
+                success: true,
+                topic: {
+                    grade: topic.grade,
+                    artStyle: topic.artStyle,
+                    topicTitle: topic.topicTitle,
+                    instructions: topic.instructions
+                }
+            });
+
+        } catch (error) {
+
+            console.error("PARTICIPANT DRAWING TOPIC ERROR:", error);
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to load your drawing topic."
+            });
+        }
+    }
+);
 
 /* ==========================================
    FOUNDER - VERIFY CHAMPIONSHIP PAYMENT
