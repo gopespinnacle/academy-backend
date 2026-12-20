@@ -48,7 +48,7 @@ function parseScienceQuestionPaper(rawText) {
         .trim();
 
     // Find question numbers, even when PDF text has unusual line breaks.
-    const questionRegex = /(?:^|\n)\s*Q\s*(\d+)\s*\.\s*/gi;
+    const questionRegex = /Q\s*(\d+)\s*\.\s*/gi;
 
     const matches = [...text.matchAll(questionRegex)];
     const questions = [];
@@ -83,7 +83,7 @@ function parseScienceQuestionPaper(rawText) {
 
         const questionAndOptions = block.slice(0, answerStart);
 
-        const optionRegex = /(?:^|\s)([A-D])\)\s*/gi;
+        const optionRegex = /([A-D])\)\s*/gi;
         const optionMatches = [
             ...questionAndOptions.matchAll(optionRegex)
         ];
