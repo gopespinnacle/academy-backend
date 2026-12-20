@@ -148,6 +148,11 @@ abacusTestPermission: {
     default: false
 },
 
+scienceTestPermission: {
+    type: Boolean,
+    default: false
+},
+
 loginId: {
     type: String,
     default: ""

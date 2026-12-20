@@ -820,6 +820,108 @@ router.put(
 );
 
 
+// FOUNDER: GRANT OR REVOKE INDIVIDUAL SCIENCE TEST PERMISSION
+router.put(
+    "/founder/registrations/:id/science-permission",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+        try {
+            const { enabled } = req.body;
+
+            if (typeof enabled !== "boolean") {
+                return res.status(400).json({
+                    success: false,
+                    message: "Permission must be true or false."
+                });
+            }
+
+            const registration =
+                await ChampionshipRegistration.findOne({
+                    _id: req.params.id,
+                    registrationStatus: "Confirmed",
+                    "payment.status": "Verified",
+                    competitions: {
+                        $elemMatch: {
+                            competition: "Science"
+                        }
+                    }
+                });
+
+            if (!registration) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Eligible Science registration not found."
+                });
+            }
+
+            registration.scienceTestPermission = enabled;
+            await registration.save();
+
+            return res.json({
+                success: true,
+                message: enabled
+                    ? "Science test permission granted."
+                    : "Science test permission revoked.",
+                participantId: registration.participantId,
+                permission: registration.scienceTestPermission
+            });
+
+        } catch (error) {
+            console.error("SCIENCE INDIVIDUAL PERMISSION ERROR:", error);
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to update Science test permission."
+            });
+        }
+    }
+);
+
+
+// FOUNDER: GRANT SCIENCE TEST PERMISSION TO ALL ELIGIBLE PARTICIPANTS
+router.put(
+    "/founder/registrations/grant-all-science-permissions",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+        try {
+            const result =
+                await ChampionshipRegistration.updateMany(
+                    {
+                        registrationStatus: "Confirmed",
+                        "payment.status": "Verified",
+                        competitions: {
+                            $elemMatch: {
+                                competition: "Science"
+                            }
+                        }
+                    },
+                    {
+                        $set: {
+                            scienceTestPermission: true
+                        }
+                    }
+                );
+
+            return res.json({
+                success: true,
+                message: "Science test permission granted to all eligible participants.",
+                modifiedCount: result.modifiedCount
+            });
+
+        } catch (error) {
+            console.error("SCIENCE GRANT ALL PERMISSION ERROR:", error);
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to grant Science test permission."
+            });
+        }
+    }
+);
+
+
 /* ==========================================
    PARTICIPANT - VIEW OWN REGISTRATION
 ========================================== */
@@ -1411,6 +1513,14 @@ router.post(
                     message: "No confirmed Science competition registration found."
                 });
             }
+
+            if (registration.scienceTestPermission !== true) {
+    return res.status(403).json({
+        success: false,
+        permissionRequired: true,
+        message: "Your Science test access has not been granted by the Founder yet."
+    });
+}
 
             // Check whether this participant already has an attempt
             let attempt = await ChampionshipScienceAttempt.findOne({
