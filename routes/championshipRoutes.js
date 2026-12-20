@@ -12,6 +12,12 @@ const ChampionshipRegistration =
     const ChampionshipDrawingTopic =
     require("../models/ChampionshipDrawingTopic");
 
+    const ChampionshipScienceQuestion =
+    require("../models/ChampionshipScienceQuestion");
+
+    const ChampionshipScienceAttempt =
+    require("../models/ChampionshipScienceAttempt");
+
     const User = require("../models/User");
 
     const ChampionshipPasswordOTP =
@@ -833,6 +839,616 @@ router.get(
             return res.status(500).json({
                 success: false,
                 message: "Unable to load your drawing topic."
+            });
+        }
+    }
+);
+
+
+/* ==========================================
+   FOUNDER - SCIENCE QUESTION MANAGEMENT
+========================================== */
+
+// GET: Load all grade-wise Science question papers
+router.get(
+    "/founder/science-questions",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+        try {
+            const papers = await ChampionshipScienceQuestion.find()
+                .sort({ grade: 1 });
+
+            return res.json({
+                success: true,
+                papers
+            });
+
+        } catch (error) {
+            console.error("SCIENCE QUESTION LOAD ERROR:", error);
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to load Science question papers."
+            });
+        }
+    }
+);
+
+
+// SAVE: Create or update a grade-wise Science question paper
+router.put(
+    "/founder/science-questions/:grade",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+        try {
+            const grade = req.params.grade;
+
+            const { questions } = req.body;
+
+            if (!grade || !Array.isArray(questions)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Grade and questions are required."
+                });
+            }
+
+            if (questions.length !== 40) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Each Science question paper must contain exactly 40 questions."
+                });
+            }
+
+            for (let i = 0; i < questions.length; i++) {
+                const question = questions[i];
+
+                if (
+                    !question.questionText ||
+                    !question.options ||
+                    !question.options.A ||
+                    !question.options.B ||
+                    !question.options.C ||
+                    !question.options.D ||
+                    !["A", "B", "C", "D"].includes(question.correctOption)
+                ) {
+                    return res.status(400).json({
+                        success: false,
+                        message: `Please check Question ${i + 1}. All four options and the correct answer are required.`
+                    });
+                }
+            }
+
+            const paper = await ChampionshipScienceQuestion.findOneAndUpdate(
+                { grade },
+                {
+                    $set: {
+                        questions,
+                        isPublished: false,
+                        updatedBy: req.user._id
+                    }
+                },
+                {
+                    new: true,
+                    upsert: true,
+                    runValidators: true,
+                    setDefaultsOnInsert: true
+                }
+            );
+
+            return res.json({
+                success: true,
+                message: `${grade} Science question paper saved successfully.`,
+                paper
+            });
+
+        } catch (error) {
+            console.error("SCIENCE QUESTION SAVE ERROR:", error);
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to save Science question paper."
+            });
+        }
+    }
+);
+
+
+// PUBLISH: Make a grade-wise Science question paper available
+router.put(
+    "/founder/science-questions/:grade/publish",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+        try {
+            const paper = await ChampionshipScienceQuestion.findOne({
+                grade: req.params.grade
+            });
+
+            if (!paper) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Science question paper not found."
+                });
+            }
+
+            if (paper.questions.length !== 40) {
+                return res.status(400).json({
+                    success: false,
+                    message: "The paper must contain exactly 40 questions before publishing."
+                });
+            }
+
+            paper.isPublished = true;
+            paper.updatedBy = req.user._id;
+
+            await paper.save();
+
+            return res.json({
+                success: true,
+                message: `${paper.grade} Science question paper published successfully.`
+            });
+
+        } catch (error) {
+            console.error("SCIENCE QUESTION PUBLISH ERROR:", error);
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to publish Science question paper."
+            });
+        }
+    }
+);
+
+
+// DELETE: Delete a grade-wise Science question paper
+router.delete(
+    "/founder/science-questions/:grade",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+        try {
+            const paper = await ChampionshipScienceQuestion.findOneAndDelete({
+                grade: req.params.grade
+            });
+
+            if (!paper) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Science question paper not found."
+                });
+            }
+
+            return res.json({
+                success: true,
+                message: `${req.params.grade} Science question paper deleted successfully.`
+            });
+
+        } catch (error) {
+            console.error("SCIENCE QUESTION DELETE ERROR:", error);
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to delete Science question paper."
+            });
+        }
+    }
+);
+
+/* ==========================================
+   PARTICIPANT - SCIENCE TEST APIs
+========================================== */
+
+// Helper: Shuffle an array
+function shuffleScienceArray(array) {
+    const result = [...array];
+
+    for (let i = result.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [result[i], result[j]] = [result[j], result[i]];
+    }
+
+    return result;
+}
+
+
+// Helper: Prepare questions without exposing correct answers
+function formatScienceQuestions(attempt) {
+    return attempt.questions.map(question => {
+        const displayOptions = {};
+
+        question.optionOrder.forEach((originalKey, index) => {
+            const displayKey = ["A", "B", "C", "D"][index];
+            displayOptions[displayKey] = question.options[originalKey];
+        });
+
+        const savedAnswer = attempt.answers.find(
+            answer => answer.questionId.toString() === question.questionId.toString()
+        );
+
+        return {
+            questionId: question.questionId,
+            questionText: question.questionText,
+            options: displayOptions,
+            selectedOption: savedAnswer
+                ? savedAnswer.selectedOption
+                : null
+        };
+    });
+}
+
+
+// Helper: Evaluate and finish a Science attempt
+async function finishScienceAttempt(attempt, finalStatus = "submitted") {
+    let correctCount = 0;
+    let incorrectCount = 0;
+    let unansweredCount = 0;
+
+    for (const question of attempt.questions) {
+        const answer = attempt.answers.find(
+            item => item.questionId.toString() === question.questionId.toString()
+        );
+
+        if (!answer || !answer.selectedOption) {
+            unansweredCount++;
+            continue;
+        }
+
+        const displayIndex = ["A", "B", "C", "D"].indexOf(
+            answer.selectedOption
+        );
+
+        const originalOption = question.optionOrder[displayIndex];
+
+        if (originalOption === question.correctOption) {
+            correctCount++;
+        } else {
+            incorrectCount++;
+        }
+    }
+
+    const now = new Date();
+
+    attempt.status = finalStatus;
+    attempt.submittedAt = now;
+    attempt.score = correctCount;
+    attempt.correctCount = correctCount;
+    attempt.incorrectCount = incorrectCount;
+    attempt.unansweredCount = unansweredCount;
+
+    attempt.durationSeconds = Math.min(
+        1800,
+        Math.max(
+            0,
+            Math.floor((now - attempt.startedAt) / 1000)
+        )
+    );
+
+    await attempt.save();
+
+    return {
+        score: attempt.score,
+        totalQuestions: 40,
+        correctCount,
+        incorrectCount,
+        unansweredCount,
+        durationSeconds: attempt.durationSeconds,
+        status: attempt.status
+    };
+}
+
+
+// START: Start or resume Science test
+router.post(
+    "/participant/science-test/start",
+    protect,
+    authorize("student"),
+    async (req, res) => {
+        try {
+            const user = await User.findById(req.user._id);
+
+            if (!user || user.accountType !== "championship") {
+                return res.status(403).json({
+                    success: false,
+                    message: "Championship participants only."
+                });
+            }
+
+            if (user.mustChangePassword === true) {
+                return res.status(403).json({
+                    success: false,
+                    mustChangePassword: true,
+                    message: "Please change your password first."
+                });
+            }
+
+            const registration = await ChampionshipRegistration.findOne({
+                participantUser: user._id,
+                registrationStatus: "Confirmed",
+                "payment.status": "Verified",
+                competitions: {
+                    $elemMatch: {
+                        competition: "Science"
+                    }
+                }
+            });
+
+            if (!registration) {
+                return res.status(403).json({
+                    success: false,
+                    message: "No confirmed Science competition registration found."
+                });
+            }
+
+            // Check whether this participant already has an attempt
+            let attempt = await ChampionshipScienceAttempt.findOne({
+                participantUser: user._id
+            });
+
+            if (attempt) {
+                if (attempt.status !== "in_progress") {
+                    return res.status(409).json({
+                        success: false,
+                        message: "Your Science test attempt has already been completed or expired."
+                    });
+                }
+
+                if (new Date() >= attempt.expiresAt) {
+                    const result = await finishScienceAttempt(
+                        attempt,
+                        "expired"
+                    );
+
+                    return res.status(410).json({
+                        success: false,
+                        message: "Your Science test time has expired.",
+                        result
+                    });
+                }
+
+                return res.json({
+                    success: true,
+                    resumed: true,
+                    grade: attempt.grade,
+                    startedAt: attempt.startedAt,
+                    expiresAt: attempt.expiresAt,
+                    remainingSeconds: Math.max(
+                        0,
+                        Math.floor((attempt.expiresAt - Date.now()) / 1000)
+                    ),
+                    questions: formatScienceQuestions(attempt)
+                });
+            }
+
+            // Load the published paper for the participant's grade
+            const paper = await ChampionshipScienceQuestion.findOne({
+                grade: registration.grade,
+                isPublished: true
+            });
+
+            if (!paper || paper.questions.length !== 40) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Your grade-wise Science question paper is not available yet."
+                });
+            }
+
+            // Randomize question order and option order
+            const shuffledQuestions = shuffleScienceArray(paper.questions);
+
+            const attemptQuestions = shuffledQuestions.map(question => ({
+                questionId: question._id,
+                questionText: question.questionText,
+                options: {
+                    A: question.options.A,
+                    B: question.options.B,
+                    C: question.options.C,
+                    D: question.options.D
+                },
+                correctOption: question.correctOption,
+                optionOrder: shuffleScienceArray(["A", "B", "C", "D"])
+            }));
+
+            const startedAt = new Date();
+
+            attempt = await ChampionshipScienceAttempt.create({
+                participantUser: user._id,
+                registration: registration._id,
+                grade: registration.grade,
+                questions: attemptQuestions,
+                answers: [],
+                startedAt,
+                expiresAt: new Date(startedAt.getTime() + 30 * 60 * 1000),
+                status: "in_progress"
+            });
+
+            return res.status(201).json({
+                success: true,
+                resumed: false,
+                grade: attempt.grade,
+                startedAt: attempt.startedAt,
+                expiresAt: attempt.expiresAt,
+                remainingSeconds: 1800,
+                questions: formatScienceQuestions(attempt)
+            });
+
+        } catch (error) {
+            console.error("SCIENCE TEST START ERROR:", error);
+
+            // Handles a simultaneous duplicate start request
+            if (error.code === 11000) {
+                return res.status(409).json({
+                    success: false,
+                    message: "A Science test attempt already exists for this participant. Please reload the test."
+                });
+            }
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to start the Science test."
+            });
+        }
+    }
+);
+
+
+// SAVE: Save or update one answer
+router.put(
+    "/participant/science-test/answer",
+    protect,
+    authorize("student"),
+    async (req, res) => {
+        try {
+            const user = await User.findById(req.user._id);
+
+            if (!user || user.accountType !== "championship" ||
+                user.mustChangePassword === true) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Access denied."
+                });
+            }
+
+            const { questionId, selectedOption } = req.body;
+
+            if (
+                !questionId ||
+                !["A", "B", "C", "D"].includes(selectedOption)
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "A valid question and answer are required."
+                });
+            }
+
+            const attempt = await ChampionshipScienceAttempt.findOne({
+                participantUser: user._id,
+                status: "in_progress"
+            });
+
+            if (!attempt) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Active Science test attempt not found."
+                });
+            }
+
+            if (new Date() >= attempt.expiresAt) {
+                const result = await finishScienceAttempt(
+                    attempt,
+                    "expired"
+                );
+
+                return res.status(410).json({
+                    success: false,
+                    message: "Your test time has expired.",
+                    result
+                });
+            }
+
+            const questionExists = attempt.questions.some(
+                question => question.questionId.toString() === String(questionId)
+            );
+
+            if (!questionExists) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid question."
+                });
+            }
+
+            const existingAnswer = attempt.answers.find(
+                answer => answer.questionId.toString() === String(questionId)
+            );
+
+            if (existingAnswer) {
+                existingAnswer.selectedOption = selectedOption;
+            } else {
+                attempt.answers.push({
+                    questionId,
+                    selectedOption
+                });
+            }
+
+            await attempt.save();
+
+            return res.json({
+                success: true,
+                message: "Answer saved."
+            });
+
+        } catch (error) {
+            console.error("SCIENCE ANSWER SAVE ERROR:", error);
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to save your answer."
+            });
+        }
+    }
+);
+
+
+// SUBMIT: Submit and evaluate Science test
+router.post(
+    "/participant/science-test/submit",
+    protect,
+    authorize("student"),
+    async (req, res) => {
+        try {
+            const user = await User.findById(req.user._id);
+
+            if (!user || user.accountType !== "championship" ||
+                user.mustChangePassword === true) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Access denied."
+                });
+            }
+
+            const attempt = await ChampionshipScienceAttempt.findOne({
+                participantUser: user._id
+            });
+
+            if (!attempt) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Science test attempt not found."
+                });
+            }
+
+            if (attempt.status !== "in_progress") {
+                return res.status(409).json({
+                    success: false,
+                    message: "This Science test has already been submitted or expired."
+                });
+            }
+
+            const finalStatus =
+                new Date() >= attempt.expiresAt
+                    ? "expired"
+                    : "submitted";
+
+            const result = await finishScienceAttempt(
+                attempt,
+                finalStatus
+            );
+
+            return res.json({
+                success: true,
+                message: finalStatus === "expired"
+                    ? "Your time expired. Your answers have been evaluated."
+                    : "Science test submitted successfully.",
+                result
+            });
+
+        } catch (error) {
+            console.error("SCIENCE TEST SUBMISSION ERROR:", error);
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to submit your Science test."
             });
         }
     }
