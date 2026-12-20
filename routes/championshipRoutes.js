@@ -151,6 +151,9 @@ const ChampionshipRegistration =
     const ChampionshipDrawingTopic =
     require("../models/ChampionshipDrawingTopic");
 
+    const ChampionshipDrawingSubmission =
+    require("../models/ChampionshipDrawingSubmission");
+
     const ChampionshipScienceQuestion =
     require("../models/ChampionshipScienceQuestion");
 
@@ -206,6 +209,31 @@ const upload = multer({
 });
 
 const Counter = require("../models/Counter");
+
+
+// Creative Arts artwork upload
+const drawingArtworkUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+        fileSize: 10 * 1024 * 1024
+    },
+    fileFilter: (req, file, cb) => {
+        const allowedTypes = [
+            "image/jpeg",
+            "image/png",
+            "image/webp"
+        ];
+
+        if (!allowedTypes.includes(file.mimetype)) {
+            return cb(
+                new Error("Only JPG, PNG and WEBP artwork files are allowed.")
+            );
+        }
+
+        cb(null, true);
+    }
+});
+
 
 const {
     protect,
@@ -1796,6 +1824,150 @@ router.post(
         }
     }
 );
+
+
+/* ==========================================
+   PARTICIPANT - SUBMIT DRAWING ARTWORK
+========================================== */
+
+router.post(
+    "/participant/drawing-submit",
+    protect,
+    authorize("student"),
+    drawingArtworkUpload.single("artwork"),
+    async (req, res) => {
+
+        let uploadedFile = null;
+
+        try {
+
+            const user = await User.findById(req.user._id);
+
+            if (!user || user.accountType !== "championship") {
+                return res.status(403).json({
+                    success: false,
+                    message: "Championship participants only."
+                });
+            }
+
+            if (user.mustChangePassword === true) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Please change your password first."
+                });
+            }
+
+            if (!req.file) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Please select your artwork."
+                });
+            }
+
+            const registration = await ChampionshipRegistration.findOne({
+                participantUser: user._id,
+                registrationStatus: "Confirmed",
+                "payment.status": "Verified",
+                competitions: {
+                    $elemMatch: {
+                        competition: "Drawing"
+                    }
+                }
+            });
+
+            if (!registration) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Confirmed Drawing registration not found."
+                });
+            }
+
+            const topic = await ChampionshipDrawingTopic.findOne({
+                grade: registration.grade,
+                isPublished: true
+            });
+
+            if (!topic) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Drawing topic is not published yet."
+                });
+            }
+
+            const existingSubmission =
+                await ChampionshipDrawingSubmission.findOne({
+                    registration: registration._id
+                });
+
+            if (existingSubmission) {
+                return res.status(409).json({
+                    success: false,
+                    message: "Your artwork has already been submitted."
+                });
+            }
+
+            uploadedFile = await uploadToS3(
+                req.file,
+                "Championship/DrawingArtworks"
+            );
+
+            const submission =
+                await ChampionshipDrawingSubmission.create({
+
+                    registration: registration._id,
+                    participantUser: user._id,
+
+                    participantId: registration.participantId,
+                    studentName: registration.studentName,
+                    grade: registration.grade,
+
+                    topicTitle: topic.topicTitle,
+                    artStyle: topic.artStyle,
+
+                    artworkUrl: uploadedFile.Location,
+                    artworkKey: uploadedFile.Key,
+
+                    originalFileName: req.file.originalname
+
+                });
+
+            return res.status(201).json({
+                success: true,
+                message: "Your artwork has been submitted successfully.",
+                submission: {
+                    participantId: submission.participantId,
+                    artworkUrl: submission.artworkUrl,
+                    submittedAt: submission.submittedAt,
+                    submissionStatus: submission.submissionStatus
+                }
+            });
+
+        } catch (error) {
+
+            // Clean up S3 if MongoDB saving fails.
+            if (uploadedFile && uploadedFile.Key) {
+                try {
+                    const { deleteFile } = require("../config/s3");
+                    await deleteFile(uploadedFile.Key);
+                } catch (deleteError) {
+                    console.error(
+                        "DRAWING ARTWORK CLEANUP ERROR:",
+                        deleteError
+                    );
+                }
+            }
+
+            console.error("DRAWING ARTWORK SUBMISSION ERROR:", error);
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to submit artwork. Please try again."
+            });
+
+        }
+    }
+);
+
 
 /* ==========================================
    FOUNDER - VERIFY CHAMPIONSHIP PAYMENT
