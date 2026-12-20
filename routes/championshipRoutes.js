@@ -1968,6 +1968,39 @@ router.post(
     }
 );
 
+/* ==========================================
+   FOUNDER - VIEW DRAWING SUBMISSIONS
+========================================== */
+
+router.get(
+    "/founder/drawing-submissions",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+        try {
+            const submissions =
+                await ChampionshipDrawingSubmission.find()
+                    .sort({ submittedAt: -1 });
+
+            return res.json({
+                success: true,
+                submissions
+            });
+
+        } catch (error) {
+            console.error(
+                "FOUNDER DRAWING SUBMISSIONS ERROR:",
+                error
+            );
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to load Drawing submissions."
+            });
+        }
+    }
+);
+
 
 /* ==========================================
    FOUNDER - VERIFY CHAMPIONSHIP PAYMENT
