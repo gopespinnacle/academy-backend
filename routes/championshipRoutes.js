@@ -37,73 +37,84 @@ const sciencePdfUpload = multer({
 // PARSE SCIENCE QUESTION PAPER PDF
 // ==========================================
 
+
 function parseScienceQuestionPaper(rawText) {
 
     const text = rawText
         .replace(/\r/g, "\n")
+        .replace(/\u00a0/g, " ")
         .replace(/[ \t]+/g, " ")
-        .replace(/\n{2,}/g, "\n")
+        .replace(/[–—]/g, "-")
         .trim();
 
-    const questionBlocks = text
-        .split(/(?=Q\s*\d+\s*\.)/i)
-        .filter(block => /^Q\s*\d+\s*\./i.test(block.trim()));
+    // Find question numbers, even when PDF text has unusual line breaks.
+    const questionRegex = /(?:^|\n)\s*Q\s*(\d+)\s*\.\s*/gi;
 
+    const matches = [...text.matchAll(questionRegex)];
     const questions = [];
 
-    for (const block of questionBlocks) {
+    for (let i = 0; i < matches.length; i++) {
 
-        const questionMatch = block.match(
-            /^Q\s*(\d+)\s*\.\s*([\s\S]*?)(?=\bA\)\s*)/i
+        const current = matches[i];
+        const next = matches[i + 1];
+
+        const questionNumber = Number(current[1]);
+
+        let block = text.slice(
+            current.index + current[0].length,
+            next ? next.index : text.length
         );
 
-        if (!questionMatch) continue;
+        // Remove page headers and footers.
+        block = block
+            .replace(/Pinnacle Star Championship[^\n]*/gi, "")
+            .replace(/Page\s+\d+\s+of\s+\d+/gi, "")
+            .trim();
 
-        const questionNumber = Number(questionMatch[1]);
-        const questionText = questionMatch[2].trim();
-
-        const optionStart = block.search(/\bA\)\s*/i);
         const answerMatch = block.match(
             /Correct\s+answer\s*:\s*([A-D])\s*\)/i
         );
 
-        if (optionStart === -1 || !answerMatch) continue;
+        if (!answerMatch) continue;
 
-        const answerStart = block.search(/Correct\s+answer\s*:/i);
+        const answerStart = block.search(
+            /Correct\s+answer\s*:/i
+        );
 
-const optionsText = block.slice(
-    optionStart,
-    answerStart === -1 ? block.length : answerStart
-);
+        const questionAndOptions = block.slice(0, answerStart);
 
+        const optionRegex = /(?:^|\s)([A-D])\)\s*/gi;
         const optionMatches = [
-            ...optionsText.matchAll(
-                /(?:^|\s)([A-D])\)\s*/gi
-            )
+            ...questionAndOptions.matchAll(optionRegex)
         ];
+
+        if (optionMatches.length !== 4) continue;
+
+        const questionText = questionAndOptions
+            .slice(0, optionMatches[0].index)
+            .replace(/\s+/g, " ")
+            .trim();
 
         const options = {};
 
-        for (let i = 0; i < optionMatches.length; i++) {
+        for (let j = 0; j < optionMatches.length; j++) {
 
-            const current = optionMatches[i];
-            const next = optionMatches[i + 1];
+            const option = optionMatches[j];
+            const nextOption = optionMatches[j + 1];
 
-            const letter = current[1].toUpperCase();
+            const letter = option[1].toUpperCase();
 
-            const start = current.index + current[0].length;
-            const end = next ? next.index : optionsText.length;
+            const start = option.index + option[0].length;
+            const end = nextOption
+                ? nextOption.index
+                : questionAndOptions.length;
 
-            let value = optionsText
+            const value = questionAndOptions
                 .slice(start, end)
-                .replace(/Correct\s+answer\s*:[\s\S]*/i, "")
-                .replace(/\bWhy\s*:[\s\S]*/i, "")
                 .replace(/\s+/g, " ")
                 .trim();
 
-            if (["A", "B", "C", "D"].includes(letter)) {
-                options[letter] = value;
-            }
+            options[letter] = value;
         }
 
         if (
@@ -111,8 +122,12 @@ const optionsText = block.slice(
             options.A &&
             options.B &&
             options.C &&
-            options.D
+            options.D &&
+            ["A", "B", "C", "D"].includes(
+                answerMatch[1].toUpperCase()
+            )
         ) {
+
             questions.push({
                 questionNumber,
                 questionText,
