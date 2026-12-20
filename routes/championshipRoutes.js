@@ -5,6 +5,130 @@ const crypto = require("crypto");
 const jwt = require("jsonwebtoken");
 
 const multer = require("multer");
+const pdfParse = require("pdf-parse");
+
+
+
+// ==========================================
+// SCIENCE QUESTION PAPER PDF UPLOAD
+// ==========================================
+
+const sciencePdfUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+        fileSize: 15 * 1024 * 1024 // 15 MB
+    },
+    fileFilter: (req, file, cb) => {
+
+        if (
+            file.mimetype !== "application/pdf" &&
+            !file.originalname.toLowerCase().endsWith(".pdf")
+        ) {
+            return cb(new Error("Only PDF files are allowed."));
+        }
+
+        cb(null, true);
+    }
+});
+
+
+
+// ==========================================
+// PARSE SCIENCE QUESTION PAPER PDF
+// ==========================================
+
+function parseScienceQuestionPaper(rawText) {
+
+    const text = rawText
+        .replace(/\r/g, "\n")
+        .replace(/[ \t]+/g, " ")
+        .replace(/\n{2,}/g, "\n")
+        .trim();
+
+    const questionBlocks = text
+        .split(/(?=Q\s*\d+\s*\.)/i)
+        .filter(block => /^Q\s*\d+\s*\./i.test(block.trim()));
+
+    const questions = [];
+
+    for (const block of questionBlocks) {
+
+        const questionMatch = block.match(
+            /^Q\s*(\d+)\s*\.\s*([\s\S]*?)(?=\bA\)\s*)/i
+        );
+
+        if (!questionMatch) continue;
+
+        const questionNumber = Number(questionMatch[1]);
+        const questionText = questionMatch[2].trim();
+
+        const optionStart = block.search(/\bA\)\s*/i);
+        const answerMatch = block.match(
+            /Correct\s+answer\s*:\s*([A-D])\s*\)/i
+        );
+
+        if (optionStart === -1 || !answerMatch) continue;
+
+        const answerStart = block.search(/Correct\s+answer\s*:/i);
+
+const optionsText = block.slice(
+    optionStart,
+    answerStart === -1 ? block.length : answerStart
+);
+
+        const optionMatches = [
+            ...optionsText.matchAll(
+                /(?:^|\s)([A-D])\)\s*/gi
+            )
+        ];
+
+        const options = {};
+
+        for (let i = 0; i < optionMatches.length; i++) {
+
+            const current = optionMatches[i];
+            const next = optionMatches[i + 1];
+
+            const letter = current[1].toUpperCase();
+
+            const start = current.index + current[0].length;
+            const end = next ? next.index : optionsText.length;
+
+            let value = optionsText
+                .slice(start, end)
+                .replace(/Correct\s+answer\s*:[\s\S]*/i, "")
+                .replace(/\bWhy\s*:[\s\S]*/i, "")
+                .replace(/\s+/g, " ")
+                .trim();
+
+            if (["A", "B", "C", "D"].includes(letter)) {
+                options[letter] = value;
+            }
+        }
+
+        if (
+            questionText &&
+            options.A &&
+            options.B &&
+            options.C &&
+            options.D
+        ) {
+            questions.push({
+                questionNumber,
+                questionText,
+                options,
+                correctOption: answerMatch[1].toUpperCase()
+            });
+        }
+    }
+
+    questions.sort(
+        (a, b) => a.questionNumber - b.questionNumber
+    );
+
+    return questions;
+}
+
 
 const ChampionshipRegistration =
     require("../models/ChampionshipRegistration");
@@ -848,6 +972,98 @@ router.get(
 /* ==========================================
    FOUNDER - SCIENCE QUESTION MANAGEMENT
 ========================================== */
+
+
+// ==========================================
+// FOUNDER - UPLOAD SCIENCE QUESTION PAPER PDF
+// ==========================================
+
+router.post(
+    "/founder/science-questions/:grade/upload-pdf",
+    protect,
+    authorize("founder"),
+    sciencePdfUpload.single("paper"),
+    async (req, res) => {
+        try {
+
+            const grade = req.params.grade;
+
+            if (!/^Grade\s+(?:[1-9]|1[0-2])$/i.test(grade)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid grade. Select Grade 1 to Grade 12."
+                });
+            }
+
+            if (!req.file) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Please upload a Science question paper PDF."
+                });
+            }
+
+            const parsedPDF = await pdfParse(req.file.buffer);
+
+            if (!parsedPDF.text || !parsedPDF.text.trim()) {
+                return res.status(400).json({
+                    success: false,
+                    message: "No readable text found. Please upload a text-based PDF."
+                });
+            }
+
+            const questions = parseScienceQuestionPaper(
+                parsedPDF.text
+            );
+
+            if (questions.length !== 40) {
+                return res.status(400).json({
+                    success: false,
+                    message: `Only ${questions.length} questions could be extracted. Exactly 40 are required. Please check the PDF format.`,
+                    extractedCount: questions.length
+                });
+            }
+
+            for (let i = 0; i < questions.length; i++) {
+
+                const question = questions[i];
+
+                if (
+                    question.questionNumber !== i + 1 ||
+                    !question.questionText ||
+                    !question.options.A ||
+                    !question.options.B ||
+                    !question.options.C ||
+                    !question.options.D ||
+                    !["A", "B", "C", "D"].includes(question.correctOption)
+                ) {
+                    return res.status(400).json({
+                        success: false,
+                        message: `Question ${i + 1} could not be extracted correctly. Please check the PDF.`,
+                        questionNumber: question.questionNumber
+                    });
+                }
+            }
+
+            return res.json({
+                success: true,
+                message: "Science PDF extracted successfully. Please review all 40 questions.",
+                grade,
+                totalQuestions: questions.length,
+                questions
+            });
+
+        } catch (error) {
+
+            console.error("SCIENCE PDF EXTRACTION ERROR:", error);
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to extract questions from the PDF."
+            });
+        }
+    }
+);
+
 
 // GET: Load all grade-wise Science question papers
 router.get(
