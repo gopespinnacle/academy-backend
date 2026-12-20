@@ -160,6 +160,9 @@ const ChampionshipRegistration =
     const ChampionshipScienceAttempt =
     require("../models/ChampionshipScienceAttempt");
 
+    const ChampionshipAbacusAttempt =
+    require("../models/ChampionshipAbacusAttempt");
+
     const User = require("../models/User");
 
     const ChampionshipPasswordOTP =
@@ -949,6 +952,98 @@ router.put(
     }
 );
 
+/* ==========================================
+   FOUNDER - DELETE COMPLETE PARTICIPANT
+========================================== */
+
+router.delete(
+    "/founder/registrations/:id",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+        try {
+            const registration =
+                await ChampionshipRegistration.findById(req.params.id);
+
+            if (!registration) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Participant registration not found."
+                });
+            }
+
+            const participantUserId = registration.participantUser;
+
+            // Collect Drawing artwork S3 keys before deleting records.
+            const drawingSubmissions =
+                await ChampionshipDrawingSubmission.find({
+                    registration: registration._id
+                });
+
+            const s3Keys = drawingSubmissions
+                .map(item => item.artworkKey)
+                .filter(Boolean);
+
+            if (registration.payment?.paymentProofKey) {
+                s3Keys.push(registration.payment.paymentProofKey);
+            }
+
+            // Delete competition attempts and submissions.
+            if (participantUserId) {
+                await ChampionshipAbacusAttempt.deleteMany({
+                    participant: participantUserId
+                });
+
+                await ChampionshipScienceAttempt.deleteMany({
+                    participantUser: participantUserId
+                });
+
+                await ChampionshipDrawingSubmission.deleteMany({
+                    participantUser: participantUserId
+                });
+
+                await ChampionshipPasswordOTP.deleteMany({
+                    user: participantUserId
+                });
+
+                // Delete only the separate Championship login account.
+                await User.deleteOne({
+                    _id: participantUserId,
+                    accountType: "championship"
+                });
+            }
+
+            // Delete the registration.
+            await ChampionshipRegistration.findByIdAndDelete(
+                registration._id
+            );
+
+            // Delete associated uploaded files from S3.
+            const { deleteFile } = require("../config/s3");
+
+            for (const key of [...new Set(s3Keys)]) {
+                try {
+                    await deleteFile(key);
+                } catch (s3Error) {
+                    console.error("CHAMPIONSHIP S3 DELETE ERROR:", s3Error);
+                }
+            }
+
+            return res.json({
+                success: true,
+                message: "Participant and associated competition records deleted successfully."
+            });
+
+        } catch (error) {
+            console.error("DELETE CHAMPIONSHIP PARTICIPANT ERROR:", error);
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to delete participant."
+            });
+        }
+    }
+);
 
 /* ==========================================
    PARTICIPANT - VIEW OWN REGISTRATION
