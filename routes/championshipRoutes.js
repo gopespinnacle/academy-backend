@@ -1210,7 +1210,8 @@ router.post(
                 return res.json({
                     success: true,
                     resumed: true,
-                    grade: attempt.grade,
+attemptId: attempt._id,
+grade: attempt.grade,
                     startedAt: attempt.startedAt,
                     expiresAt: attempt.expiresAt,
                     remainingSeconds: Math.max(
@@ -1266,7 +1267,8 @@ router.post(
             return res.status(201).json({
                 success: true,
                 resumed: false,
-                grade: attempt.grade,
+attemptId: attempt._id,
+grade: attempt.grade,
                 startedAt: attempt.startedAt,
                 expiresAt: attempt.expiresAt,
                 remainingSeconds: 1800,
