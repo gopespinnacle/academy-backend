@@ -124,6 +124,14 @@ const authRoutes =
     require("./routes/authRoutes");
 
 
+    // ======================================
+// GOPES PINNACLE DYNAMIC QR MODULE
+// ======================================
+
+const qrRoutes =
+    require("./routes/qrRoutes");
+
+
     const fcmRoutes =
     require("./routes/fcmRoutes");
 
@@ -244,7 +252,11 @@ require("./cron/compensationSessionCleanup");
 
 const app = express();
 
+// ======================================
+// GOPES PINNACLE DYNAMIC QR
+// ======================================
 
+app.use("/qr", qrRoutes);
 
 
 // =========================================================
