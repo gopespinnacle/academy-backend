@@ -28,6 +28,10 @@ const DailyClassRegister =
 
 const { protect, authorize } = require("../middleware/authMiddleware");
 
+const {
+    sendWhatsAppTemplate
+} = require("../services/whatsappService");
+
 const CompensationScheduleRequest =
     require("../models/CompensationScheduleRequest");
 
@@ -2756,5 +2760,150 @@ router.get(
     }
 );
 
+
+/* =====================================================
+   WHATSAPP NOTIFICATION — TEACHER STARTS CLASS
+   Sends only to students assigned to this exact period.
+===================================================== */
+
+router.post(
+    "/notify-period-class-start",
+    protect,
+    authorize("teacher"),
+    async (req, res) => {
+        try {
+            const { periodId } = req.body;
+
+            if (!periodId || !/^[0-9a-fA-F]{24}$/.test(periodId)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Valid period ID is required."
+                });
+            }
+
+            // Find the exact scheduled period.
+            const period = await TeacherStudentSchedule.findById(periodId)
+                .populate(
+                    "assignments.student",
+                    "name parentWhatsapp whatsapp parentMobile mobile"
+                );
+
+            if (!period) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Scheduled period not found."
+                });
+            }
+
+            // Only the assigned teacher or assistant teacher can trigger it.
+            const isAssignedTeacher =
+                String(period.teacher) === String(req.user.id);
+
+            const isAssistantTeacher =
+                String(period.assistantTeacher) === String(req.user.id);
+
+            if (!isAssignedTeacher && !isAssistantTeacher) {
+                return res.status(403).json({
+                    success: false,
+                    message: "You are not authorized for this period."
+                });
+            }
+
+            const teacher = await User.findById(req.user.id)
+                .select("name");
+
+            if (!teacher) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Teacher account not found."
+                });
+            }
+
+            const subject = Array.isArray(period.subject)
+                ? period.subject.join(", ")
+                : (period.subject || "General");
+
+            // Build recipients ONLY from this period's assignments.
+            const recipients = new Map();
+
+            for (const assignment of (period.assignments || [])) {
+                const student = assignment.student;
+
+                if (!student) continue;
+
+                const rawPhone =
+                    student.parentWhatsapp ||
+                    student.whatsapp ||
+                    student.parentMobile ||
+                    student.mobile ||
+                    "";
+
+                let phone = String(rawPhone).replace(/\D/g, "");
+
+                // Assume Indian country code when a 10-digit number is stored.
+                if (phone.length === 10) {
+                    phone = "91" + phone;
+                }
+
+                // WhatsApp international number validation.
+                if (phone.length < 10 || phone.length > 15) {
+                    continue;
+                }
+
+                // Avoid sending twice to the same parent number.
+                if (!recipients.has(phone)) {
+                    recipients.set(phone, student.name || "Student");
+                }
+            }
+
+            if (recipients.size === 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: "No valid WhatsApp numbers found for this period's assigned students."
+                });
+            }
+
+            let sent = 0;
+            let failed = 0;
+
+            for (const [phone] of recipients) {
+                const result = await sendWhatsAppTemplate(
+                    phone,
+                    [
+                        teacher.name || "Teacher",
+                        period.className || "Class",
+                        subject
+                    ],
+                    "gpa_class_started"
+                );
+
+                if (result.success) {
+                    sent++;
+                } else {
+                    failed++;
+                }
+            }
+
+            return res.json({
+                success: failed === 0,
+                message: "Class notification process completed.",
+                totalRecipients: recipients.size,
+                sent,
+                failed
+            });
+
+        } catch (error) {
+            console.error(
+                "PERIOD CLASS WHATSAPP NOTIFICATION ERROR:",
+                error
+            );
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to send class-start WhatsApp notifications."
+            });
+        }
+    }
+);
 
 module.exports = router;
