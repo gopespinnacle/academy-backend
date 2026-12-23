@@ -29,6 +29,13 @@ const mongoose = require("mongoose");
 
 const { protect, authorize } = require("../middleware/authMiddleware");
 
+const {
+    sendWhatsAppTemplate
+} = require("../services/whatsappService");
+
+const StudentJoinNotification =
+    require("../models/StudentJoinNotification");
+
 /* ================= STUDENT RESULTS ================= */
 
 /* ================= STUDENT RESULTS ================= */
@@ -392,6 +399,203 @@ console.log(err);
 res.status(500).json({message:"Dashboard error"});
 }
 });
+
+
+/* =====================================================
+   STUDENT JOINS CLASS — NOTIFY ASSIGNED TEACHER
+===================================================== */
+
+router.post(
+    "/notify-teacher-join",
+    protect,
+    authorize("student"),
+    async (req, res) => {
+        let notificationRecord = null;
+
+        try {
+            const { periodId, subject } = req.body;
+            const studentId = req.user.id;
+
+            if (
+                !periodId ||
+                !mongoose.Types.ObjectId.isValid(periodId)
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Valid period ID is required."
+                });
+            }
+
+            // Find the exact scheduled period and its primary teacher.
+            const schedule = await TeacherStudentSchedule.findById(periodId)
+                .populate("teacher", "name whatsapp mobile role")
+                .lean();
+
+            if (!schedule) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Scheduled period not found."
+                });
+            }
+
+            // Verify this student is assigned to this exact period.
+            const myAssignment = (schedule.assignments || []).find(
+                assignment =>
+                    String(assignment.student) === String(studentId)
+            );
+
+            if (!myAssignment) {
+                return res.status(403).json({
+                    success: false,
+                    message: "You are not assigned to this class."
+                });
+            }
+
+            const teacher = schedule.teacher;
+
+            if (!teacher || teacher.role !== "teacher") {
+                return res.status(404).json({
+                    success: false,
+                    message: "Assigned teacher not found."
+                });
+            }
+
+            // Use only a subject assigned to this student's period.
+            const assignedSubjects = myAssignment.subjects || [];
+
+            const selectedSubject = assignedSubjects.find(
+                value =>
+                    String(value).trim().toLowerCase() ===
+                    String(subject || "").trim().toLowerCase()
+            );
+
+            const finalSubject =
+                selectedSubject ||
+                assignedSubjects[0] ||
+                "General";
+
+            // Get the student's name from the authenticated account.
+            const student = await User.findById(studentId)
+                .select("name");
+
+            if (!student) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Student account not found."
+                });
+            }
+
+            // Teacher WhatsApp number.
+            const rawPhone = teacher.whatsapp || teacher.mobile || "";
+            let phone = String(rawPhone).replace(/\D/g, "");
+
+            // Add India country code for stored 10-digit numbers.
+            if (phone.length === 10) {
+                phone = "91" + phone;
+            }
+
+            if (phone.length < 10 || phone.length > 15) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Teacher WhatsApp number is missing or invalid."
+                });
+            }
+
+            // Use the Indian calendar date for daily duplicate protection.
+            const dateParts = new Intl.DateTimeFormat("en-GB", {
+                timeZone: "Asia/Kolkata",
+                year: "numeric",
+                month: "2-digit",
+                day: "2-digit"
+            }).formatToParts(new Date());
+
+            const dateValues = {};
+            dateParts.forEach(part => {
+                dateValues[part.type] = part.value;
+            });
+
+            const dateKey =
+                dateValues.year + "-" +
+                dateValues.month + "-" +
+                dateValues.day;
+
+            // Atomically reserve one notification for this student/period/day.
+            try {
+                notificationRecord = await StudentJoinNotification.create({
+                    periodId: schedule._id,
+                    studentId,
+                    dateKey,
+                    status: "processing"
+                });
+            } catch (duplicateError) {
+                if (duplicateError.code === 11000) {
+                    return res.json({
+                        success: true,
+                        alreadyNotified: true,
+                        message: "Teacher was already notified for this student today."
+                    });
+                }
+
+                throw duplicateError;
+            }
+
+            // Send approved Meta Utility template.
+            const result = await sendWhatsAppTemplate(
+                phone,
+                [
+                    student.name || "Student",
+                    schedule.className || "Class",
+                    finalSubject
+                ],
+                "gpa_student_joined_class"
+            );
+
+            if (result && result.success === false) {
+                await StudentJoinNotification.findByIdAndDelete(
+                    notificationRecord._id
+                );
+
+                return res.status(502).json({
+                    success: false,
+                    message: "WhatsApp notification was not accepted by the sending service."
+                });
+            }
+
+            await StudentJoinNotification.findByIdAndUpdate(
+                notificationRecord._id,
+                { status: "sent" }
+            );
+
+            return res.json({
+                success: true,
+                message: "Teacher notified successfully.",
+                teacherName: teacher.name,
+                studentName: student.name,
+                className: schedule.className,
+                subject: finalSubject
+            });
+
+        } catch (error) {
+            console.error(
+                "STUDENT JOIN TEACHER WHATSAPP ERROR:",
+                error
+            );
+
+            // Allow retry if the send operation failed.
+            if (notificationRecord) {
+                await StudentJoinNotification.findByIdAndDelete(
+                    notificationRecord._id
+                ).catch(() => {});
+            }
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to notify the teacher."
+            });
+        }
+    }
+);
+
 
 /* ================= GET MEETING LINK ================= */
 
