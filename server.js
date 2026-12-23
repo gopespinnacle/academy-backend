@@ -408,8 +408,14 @@ const PrimaryUserMessageHistorySocket =
 PrimaryUserMessageHistorySocket.initialize(io);
 
 
+// =============================================
+// FOUNDER CHAT MONITORING — READ ONLY
+// =============================================
 
-    
+const FounderChatMonitorSocket =
+    require("./messenger/chat/founderChatMonitorSocket");
+
+FounderChatMonitorSocket.initialize(io);
 
     // =========================================================
 // MAKE SOCKET.IO AVAILABLE TO EXPRESS ROUTES

@@ -796,6 +796,52 @@ io
         serverMessage
     );
 
+    
+// =============================================
+// FOUNDER CHAT MONITOR — LIVE READ-ONLY UPDATE
+// =============================================
+(async () => {
+    try {
+        const participants = await User.find({
+            _id: {
+                $in: [
+                    serverMessage.senderId,
+                    serverMessage.receiverId
+                ]
+            }
+        }).select("role").lean();
+
+        const roles = participants.map(user =>
+            String(user.role || "").toLowerCase()
+        );
+
+        const isTeacherStudentPair =
+            roles.includes("teacher") &&
+            roles.includes("student") &&
+            roles.length === 2;
+
+        if (isTeacherStudentPair) {
+            io.to("gpa:founder:chat-monitor").emit(
+                "gpa:founder:chat-monitor:message",
+                {
+                    conversationId: String(serverMessage.conversationId),
+                    messageId: String(
+                        serverMessage.id || serverMessage._id
+                    ),
+                    senderId: String(serverMessage.senderId),
+                    receiverId: String(serverMessage.receiverId),
+                    text: serverMessage.text,
+                    sentAt: serverMessage.sentAt
+                }
+            );
+        }
+    } catch (error) {
+        console.error(
+            "[GPA FOUNDER CHAT MONITOR] Live broadcast failed:",
+            error
+        );
+    }
+})();
 // Notify all sessions belonging to the recipient, even when they are not
 // currently inside this conversation. This event supports open/background tabs.
 io.to("gpa:user:" + String(serverMessage.receiverId)).emit(
