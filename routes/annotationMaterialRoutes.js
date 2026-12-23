@@ -1,11 +1,27 @@
 /* Authenticated annotation-material routes. This router verifies the same Bearer JWT used by the existing APIs. */
 const express = require('express');
+const multer = require('multer');
+const { uploadFile: uploadToS3 } = require('../config/s3');
 const mongoose = require('mongoose');
 const jwt = require('jsonwebtoken');
 const router = express.Router();
 const AnnotationMaterial = require('../models/AnnotationMaterial');
 const TeacherStudentSchedule = require('../models/TeacherStudentSchedule');
+const pdfUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 25 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    const isPdf =
+      file.mimetype === 'application/pdf' &&
+      /\.pdf$/i.test(file.originalname);
 
+    if (!isPdf) {
+      return cb(new Error('Only PDF files are allowed.'));
+    }
+
+    cb(null, true);
+  }
+});
 // server.js mounts this router without a global req.user middleware, so verify the existing JWT here.
 router.use((req, res, next) => {
   const auth = String(req.headers.authorization || '');
@@ -183,6 +199,83 @@ router.get('/mine', async (req, res) => {
     }
     return res.json({ success: true, materials });
   } catch (e) { console.error('ANNOTATION MATERIAL LIST:', e); return res.status(500).json({ success: false, message: 'Failed to load learning materials.' }); }
+});
+
+// Upload and attach the original PDF to a saved annotation material.
+router.post('/:id/original-pdf', pdfUpload.single('file'), async (req, res) => {
+  try {
+    const user = currentUser(req);
+    const teacherId = userIdOf(user);
+
+    if (!user || !teacherId || String(user.role).toLowerCase() !== 'teacher') {
+      return res.status(401).json({
+        success: false,
+        message: 'Teacher login is required.'
+      });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid material ID.'
+      });
+    }
+
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please select a PDF file.'
+      });
+    }
+
+    const material = await AnnotationMaterial.findById(req.params.id);
+
+    if (!material) {
+      return res.status(404).json({
+        success: false,
+        message: 'Learning material not found.'
+      });
+    }
+
+    if (!sameId(material.teacher, teacherId)) {
+      return res.status(403).json({
+        success: false,
+        message: 'You cannot edit another teacher’s material.'
+      });
+    }
+
+    await requirePeriodTeacher(material.periodId, teacherId);
+
+    const safeName = req.file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
+
+    const uploaded = await uploadToS3(
+      { ...req.file, originalname: safeName },
+      'AnnotationMaterials/OriginalPDF'
+    );
+
+    material.originalPdf = {
+      url: uploaded.Location,
+      storageKey: uploaded.Key,
+      fileName: safeName,
+      pageCount: 0
+    };
+
+    await material.save();
+
+    return res.json({
+      success: true,
+      message: 'Original PDF uploaded successfully.',
+      originalPdf: material.originalPdf
+    });
+
+  } catch (error) {
+    console.error('ANNOTATION ORIGINAL PDF UPLOAD:', error);
+
+    return res.status(error.status || 500).json({
+      success: false,
+      message: error.message || 'Original PDF upload failed.'
+    });
+  }
 });
 
 // Detail retrieval is also permission-checked; frontend hiding alone is not security.
