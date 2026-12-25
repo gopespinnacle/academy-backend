@@ -3,6 +3,32 @@ const ChampionshipAbacusQuestion = require("../models/ChampionshipAbacusQuestion
 const ChampionshipAbacusAttempt = require("../models/ChampionshipAbacusAttempt");
 const ChampionshipRegistration = require("../models/ChampionshipRegistration");
 
+// Level 4: Accept exact decimal or its whole-number part
+function isAbacusAnswerCorrect(submittedAnswer, correctAnswer, level) {
+    if (
+        submittedAnswer === null ||
+        submittedAnswer === undefined
+    ) {
+        return false;
+    }
+
+    const entered = Number(submittedAnswer);
+    const expected = Number(correctAnswer);
+
+    if (!Number.isFinite(entered) || !Number.isFinite(expected)) {
+        return false;
+    }
+
+    if (level === "Level 4") {
+        return (
+            entered === expected ||
+            entered === Math.trunc(expected)
+        );
+    }
+
+    return entered === expected;
+}
+
 // Import or update Abacus questions
 exports.importAbacusQuestions = async (req, res) => {
   try {
@@ -500,8 +526,11 @@ if (!registration) {
     currentAnswerRecord.answer = submittedAnswer;
     currentAnswerRecord.isAnswered = submittedAnswer !== null;
     currentAnswerRecord.isCorrect =
-      submittedAnswer !== null &&
-      submittedAnswer === correctAnswer;
+    isAbacusAnswerCorrect(
+        submittedAnswer,
+        correctAnswer,
+        attempt.level
+    );
     currentAnswerRecord.isLocked = true;
 
     // Move forward permanently
@@ -652,10 +681,14 @@ if (!registration) {
         unansweredCount++;
         answerRecord.isCorrect = false;
       } else if (
-        answerRecord.answer === question.correctAnswer
-      ) {
-        correctCount++;
-        answerRecord.isCorrect = true;
+    isAbacusAnswerCorrect(
+        answerRecord.answer,
+        question.correctAnswer,
+        attempt.level
+    )
+) {
+    correctCount++;
+    answerRecord.isCorrect = true;
       } else {
         wrongCount++;
         answerRecord.isCorrect = false;
