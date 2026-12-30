@@ -152,6 +152,10 @@ const teacherSessionRoutes =
 const teacherRoutes =
     require("./routes/teacherRoutes");
 
+
+    const gpaMeetRoutes =
+    require("./routes/gpaMeetRoutes");
+
 const founderRoutes =
     require("./routes/founderRoutes");
 
@@ -586,6 +590,14 @@ app.use(
     authRoutes
 );
 
+// ==========================================
+// GPA MEET - GOOGLE OAUTH
+// ==========================================
+
+app.use(
+    "/api/gpa-meet",
+    gpaMeetRoutes
+);
 
 app.use(
     "/api/fcm",
