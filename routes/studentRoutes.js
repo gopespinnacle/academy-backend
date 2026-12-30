@@ -108,26 +108,67 @@ router.get(
 
 /* ================= TODAY SESSIONS ================= */
 
-router.get("/today-sessions", protect, authorize("student"), async (req,res)=>{
-    try{
-        const today = new Date();
+router.get(
+    "/today-sessions",
+    protect,
+    authorize("student"),
+    async (req, res) => {
+        try {
+            // Get today's date in India.
+            const parts = new Intl.DateTimeFormat("en-GB", {
+                timeZone: "Asia/Kolkata",
+                year: "numeric",
+                month: "2-digit",
+                day: "2-digit"
+            }).formatToParts(new Date());
 
-        const start = new Date(today.setHours(0,0,0,0));
-        const end = new Date(today.setHours(23,59,59,999));
+            const dateValues = {};
+            parts.forEach(part => {
+                dateValues[part.type] = part.value;
+            });
 
-        const sessions = await TeacherSession.find({
-    date: { $gte: start, $lte: end },
-    $or: [
-        { sessionType: { $ne: "Compensation" } },
-        { assignedStudents: req.user._id }
-    ]
-}).populate("teacher", "name subject");
-        res.json({sessions});
+            const start = new Date(Date.UTC(
+                Number(dateValues.year),
+                Number(dateValues.month) - 1,
+                Number(dateValues.day)
+            ));
 
-    }catch(err){
-        res.status(500).json({message:"Server error"});
+            const end = new Date(
+                start.getTime() + 86400000 - 1
+            );
+
+            // Return only sessions assigned to this student.
+            const sessions = await TeacherSession.find({
+                date: { $gte: start, $lte: end },
+                assignedStudents: req.user._id
+            })
+            .populate("teacher", "name subject")
+            .lean();
+
+            const now = new Date();
+
+            const safeSessions = sessions.map(session => {
+                const expired =
+                    !session.meetingExpiresAt ||
+                    now >= new Date(session.meetingExpiresAt);
+
+                return {
+                    ...session,
+                    meetingLink: expired ? "" : session.meetingLink
+                };
+            });
+
+            res.json({ sessions: safeSessions });
+
+        } catch (error) {
+            console.error("STUDENT TODAY SESSIONS ERROR:", error);
+
+            res.status(500).json({
+                message: "Unable to load today's sessions."
+            });
+        }
     }
-});
+);
 
 
 /* ================= STUDENT COMPENSATION SESSIONS ================= */
@@ -163,135 +204,159 @@ router.get(
 /* ================= JOIN CLASS ================= */
 
 
-router.post("/join-class", protect, authorize("student"), async (req, res) => {
-    try {
-        const { sessionId } = req.body;
+router.post(
+    "/join-class",
+    protect,
+    authorize("student"),
+    async (req, res) => {
+        try {
+            const { sessionId } = req.body;
 
-        const session = await TeacherSession.findById(sessionId);
+            if (!mongoose.Types.ObjectId.isValid(sessionId)) {
+                return res.status(400).json({
+                    allowed: false,
+                    message: "Valid session ID is required."
+                });
+            }
 
-        if (!session) {
-            return res.status(404).json({
-                allowed: false,
-                message: "Session not found"
-            });
-        }
+            const session = await TeacherSession.findById(sessionId);
 
-        // Verify student assignment
-        if (
-            session.sessionType === "Compensation" &&
-            !session.assignedStudents.some(
+            if (!session) {
+                return res.status(404).json({
+                    allowed: false,
+                    message: "Session not found."
+                });
+            }
+
+            // Verify assignment for BOTH regular and compensation sessions.
+            const isAssigned = (session.assignedStudents || []).some(
                 id => String(id) === String(req.user._id)
-            )
-        ) {
-            return res.status(403).json({
-                allowed: false,
-                message: "You are not assigned to this class."
-            });
-        }
+            );
 
-        const now = new Date();
+            if (!isAssigned) {
+                return res.status(403).json({
+                    allowed: false,
+                    message: "You are not assigned to this class."
+                });
+            }
 
-        // Academy schedule uses India Standard Time
-        const start = academyDateTimeToUtc(
-            session.date,
-            session.startTime
-        );
+            const now = new Date();
 
-        let end = academyDateTimeToUtc(
-            session.date,
-            session.endTime
-        );
+            const start = academyDateTimeToUtc(
+                session.date,
+                session.startTime
+            );
 
-        // Handle classes crossing midnight
-        if (end <= start) {
-            end = new Date(end.getTime() + 86400000);
-        }
+            let end = academyDateTimeToUtc(
+                session.date,
+                session.endTime
+            );
 
-        // Allow joining 10 minutes before class
-        const joinOpensAt = new Date(
-            start.getTime() - 10 * 60000
-        );
+            if (end <= start) {
+                end = new Date(end.getTime() + 86400000);
+            }
 
-        if (now < joinOpensAt) {
-            return res.json({
-                allowed: false,
-                message: "Class has not started yet."
-            });
-        }
+            // Allow joining 10 minutes before the scheduled start.
+            const joinOpensAt = new Date(
+                start.getTime() - 10 * 60000
+            );
 
-        if (now > end) {
-            return res.json({
-                allowed: false,
-                message: "Class has ended."
-            });
-        }
+            if (now < joinOpensAt) {
+                return res.status(403).json({
+                    allowed: false,
+                    message: "Class has not started yet."
+                });
+            }
 
-        if (!session.meetingLink) {
-            return res.status(404).json({
-                allowed: false,
-                message: "Meeting link is unavailable."
-            });
-        }
+            if (now > end) {
+                return res.status(403).json({
+                    allowed: false,
+                    message: "Class has ended."
+                });
+            }
 
-        // Record student joining
-        let existingStudent = session.joinedStudents.find(
-            entry =>
-                String(entry.student) === String(req.user._id)
-        );
+            // Missing expiry or expired expiry must both be rejected.
+            if (
+                !session.meetingExpiresAt ||
+                now >= new Date(session.meetingExpiresAt)
+            ) {
+                return res.status(403).json({
+                    allowed: false,
+                    expired: true,
+                    message: "This Google Meet link has expired."
+                });
+            }
 
-        if (!existingStudent) {
-            session.joinedStudents.push({
-                student: req.user._id,
-                joinedAt: now,
-                isOnline: true
-            });
-        } else {
-            existingStudent.isOnline = true;
-            existingStudent.joinedAt = now;
-        }
+            if (!session.meetingLink) {
+                return res.status(404).json({
+                    allowed: false,
+                    message: "Meeting link is unavailable."
+                });
+            }
 
-        await session.save();
+            // Record student joining.
+            let existingStudent = session.joinedStudents.find(
+                entry =>
+                    String(entry.student) === String(req.user._id)
+            );
 
-        // Update student attendance
-        const { start: startOfDay, end: endOfDay } =
-            getAcademyDayBounds(session.date);
+            if (!existingStudent) {
+                session.joinedStudents.push({
+                    student: req.user._id,
+                    joinedAt: now,
+                    isOnline: true
+                });
+            } else {
+                existingStudent.isOnline = true;
+                existingStudent.joinedAt = now;
+            }
 
-        await Attendance.findOneAndUpdate(
-            {
-                studentId: req.user.id,
-                className: session.className,
-                subject: session.subject,
-                date: {
-                    $gte: startOfDay,
-                    $lte: endOfDay
+            await session.save();
+
+            const {
+                start: startOfDay,
+                end: endOfDay
+            } = getAcademyDayBounds(session.date);
+
+            await Attendance.findOneAndUpdate(
+                {
+                    studentId: req.user._id,
+                    className: session.className,
+                    subject: session.subject,
+                    date: {
+                        $gte: startOfDay,
+                        $lte: endOfDay
+                    }
+                },
+                {
+                    studentId: req.user._id,
+                    className: session.className,
+                    subject: session.subject,
+                    date: now,
+                    status: "Present"
+                },
+                {
+                    upsert: true,
+                    new: true
                 }
-            },
-            {
-                studentId: req.user.id,
-                className: session.className,
-                subject: session.subject,
-                date: now,
-                status: "Present"
-            },
-            { upsert: true, new: true }
-        );
+            );
 
-        // Join immediately - no teacher approval
-        return res.json({
-            allowed: true,
-            meetingLink: session.meetingLink
-        });
+            return res.json({
+                allowed: true,
+                sessionId: session._id,
+                meetingLink: session.meetingLink
+            });
 
-    } catch (err) {
-        console.error("STUDENT JOIN CLASS ERROR:", err);
+        } catch (error) {
+            console.error("STUDENT JOIN CLASS ERROR:", error);
 
-        return res.status(500).json({
-            allowed: false,
-            message: "Unable to join class.",
-            error: err.message
-        });
+            return res.status(500).json({
+                allowed: false,
+                message: "Unable to join class."
+            });
+        }
     }
-});
+);
 
 
 /* ================= TIMETABLE ================= */

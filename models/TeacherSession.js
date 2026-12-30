@@ -52,7 +52,22 @@ type:Number,
 default:0
 },
 
-meetingLink:String,
+meetingLink: String,
+
+spaceName: {
+    type: String,
+    default: ""
+},
+
+meetingCreatedAt: {
+    type: Date,
+    default: null
+},
+
+meetingExpiresAt: {
+    type: Date,
+    default: null
+},
 
 // Students assigned to this specific class
 assignedStudents: [{
@@ -161,5 +176,22 @@ classEnded: Date,
 actualClassDuration: Number
 
 },{timestamps:true});
+
+
+// Prevent duplicate regular sessions for the same schedule and date.
+teacherSessionSchema.index(
+    {
+        schedule: 1,
+        date: 1,
+        sessionType: 1
+    },
+    {
+        unique: true,
+        partialFilterExpression: {
+            schedule: { $type: "objectId" },
+            sessionType: "Regular"
+        }
+    }
+);
 
 module.exports = mongoose.model("TeacherSession", teacherSessionSchema);

@@ -79,9 +79,11 @@ const Subject = require("../models/Subject");
 const Category = require("../models/Category");
 const { uploadFile } = require("../config/s3");
 
+
 const {
-    createGoogleMeet
-} = require("../services/googleMeetService");
+    generateDailyMeetSessions,
+    generateMeetForSchedule
+} = require("../services/dailyMeetSessionGenerator");
 
 
 
@@ -2909,6 +2911,18 @@ if (clashResult?.clash) {
     });
 }
         const schedule = await TeacherStudentSchedule.create(payload);
+
+        // ==========================================
+// AUTOMATIC GOOGLE MEET SESSION GENERATION
+// ==========================================
+
+// AUTOMATIC GOOGLE MEET GENERATION FOR THIS NEW SCHEDULE
+generateMeetForSchedule(schedule._id).catch(error => {
+    console.error(
+        "NEW SCHEDULE GOOGLE MEET ERROR:",
+        error.response?.data || error.message
+    );
+});
         
         res.status(201).json({ success: true, message: "Schedule and student mapping saved", scheduleId: schedule._id, schedule });
     } catch (error) { res.status(500).json({ success: false, message: error.message }); }
@@ -5867,174 +5881,28 @@ router.post(
     protect,
     authorize("founder"),
     async (req, res) => {
-
         try {
+            const result =
+                await generateDailyMeetSessions();
 
-            const now = new Date();
-
-            const parts = new Intl.DateTimeFormat("en-CA", {
-                timeZone: "Asia/Kolkata",
-                year: "numeric",
-                month: "2-digit",
-                day: "2-digit",
-                weekday: "long"
-            }).formatToParts(now);
-
-            const values = {};
-
-            parts.forEach(p => {
-                values[p.type] = p.value;
-            });
-
-            const dateKey =
-                `${values.year}-${values.month}-${values.day}`;
-
-            const todayName = values.weekday;
-
-            const start = new Date(
-                `${dateKey}T00:00:00+05:30`
-            );
-
-            const end = new Date(
-                start.getTime() + 86400000 - 1
-            );
-
-            const schedules =
-                await TeacherStudentSchedule.find({
-                    day: todayName
-                }).populate("teacher", "name");
-
-            let created = 0;
-            let skipped = 0;
-            let failed = 0;
-
-            for (const schedule of schedules) {
-
-                try {
-
-                    if (!schedule.teacher) {
-                        failed++;
-                        continue;
-                    }
-
-                    const exists =
-                        await TeacherSession.findOne({
-                            teacher: schedule.teacher._id,
-                            schedule: schedule._id,
-                            date: {
-                                $gte: start,
-                                $lte: end
-                            },
-                            sessionType: "Regular"
-                        });
-
-                    if (exists) {
-                        skipped++;
-                        continue;
-                    }
-
-                    // Create a separate Google Meet
-                    const meet = await createGoogleMeet();
-
-                    const assignedStudents =
-                        (schedule.assignments || [])
-                            .map(item => item.student)
-                            .filter(Boolean);
-
-                    const subject =
-                        Array.isArray(schedule.subject)
-                            ? schedule.subject.join(", ")
-                            : String(schedule.subject || "");
-
-                    await TeacherSession.create({
-
-                        teacher: schedule.teacher._id,
-
-                        teacherName:
-                            schedule.teacher.name || "",
-
-                        schedule: schedule._id,
-
-                        className: schedule.className,
-
-                        subject,
-
-                        day: schedule.day,
-
-                        date: start,
-
-                        startTime: schedule.startTime,
-
-                        endTime: schedule.endTime,
-
-                        meetingLink: meet.meetingUri,
-
-                        assignedStudents,
-
-                        sessionType: "Regular",
-
-                        status: "Pending",
-
-                        joinBufferMinutes: 10
-
-                    });
-
-                    created++;
-
-                    console.log(
-                        "GPA Meet created:",
-                        schedule.className,
-                        meet.meetingUri
-                    );
-
-                } catch (scheduleError) {
-
-                    failed++;
-
-                    console.error(
-                        "GPA MEET SESSION ERROR:",
-                        schedule._id,
-                        scheduleError.response?.data ||
-                        scheduleError.message
-                    );
-
-                }
-            }
-
-            return res.json({
-
-                success: true,
-
-                message: "Google Meet session generation completed.",
-
-                date: dateKey,
-
-                created,
-
-                skipped,
-
-                failed
-
+            return res.status(200).json({
+                ...result,
+                message: result.alreadyRunning
+                    ? result.message
+                    : "Google Meet session generation completed."
             });
 
         } catch (error) {
-
             console.error(
-                "MANUAL GOOGLE MEET GENERATION ERROR:",
-                error.response?.data || error.message
+                "FOUNDER MEET GENERATION ERROR:",
+                error
             );
 
             return res.status(500).json({
-
                 success: false,
-
-                message: error.message ||
-                    "Google Meet session generation failed."
-
+                message: "Google Meet generation failed."
             });
-
         }
-
     }
 );
 module.exports = router;

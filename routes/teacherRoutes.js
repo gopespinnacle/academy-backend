@@ -566,7 +566,20 @@ router.get("/today-sessions", protect, authorize("teacher"), async (req,res)=>{
             date: { $gte: startOfDay, $lte: endOfDay }
         });
 
-        res.json({sessions});
+        const safeSessions = sessions.map(session => {
+    const data = session.toObject();
+
+    if (
+        data.meetingExpiresAt &&
+        new Date() >= new Date(data.meetingExpiresAt)
+    ) {
+        data.meetingLink = "";
+    }
+
+    return data;
+});
+
+res.json({ sessions: safeSessions });
 
     }catch(err){
         res.status(500).json({message:"Error loading sessions"});
