@@ -13,10 +13,11 @@ const {
 const MEET_SCOPE =
     "https://www.googleapis.com/auth/meetings.space.created";
 
+
 function createMeetOAuthClient() {
     if (
-        !process.env.GOOGLE_CLIENT_ID ||
-        !process.env.GOOGLE_CLIENT_SECRET ||
+        !process.env.GOOGLE_MEET_CLIENT_ID ||
+        !process.env.GOOGLE_MEET_CLIENT_SECRET ||
         !process.env.GOOGLE_MEET_REDIRECT_URI
     ) {
         throw new Error(
@@ -25,11 +26,12 @@ function createMeetOAuthClient() {
     }
 
     return new google.auth.OAuth2(
-        process.env.GOOGLE_CLIENT_ID,
-        process.env.GOOGLE_CLIENT_SECRET,
+        process.env.GOOGLE_MEET_CLIENT_ID,
+        process.env.GOOGLE_MEET_CLIENT_SECRET,
         process.env.GOOGLE_MEET_REDIRECT_URI
     );
 }
+
 
 // ==========================================
 // FOUNDER: START GOOGLE MEET AUTHORIZATION
