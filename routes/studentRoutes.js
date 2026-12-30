@@ -27,6 +27,45 @@ const TeacherSchedule = require("../models/TeacherSchedule");
 const TeacherStudentSchedule = require("../models/TeacherStudentSchedule");
 const mongoose = require("mongoose");
 
+// Compensation class schedules are authored in the academy time zone.
+// Convert the stored academy calendar date + wall-clock time to one UTC instant
+// so join validation is identical regardless of the Render server/device time zone.
+const ACADEMY_TIME_ZONE = "Asia/Kolkata";
+const ACADEMY_UTC_OFFSET_MINUTES = 330;
+
+function getAcademyDateParts(dateValue) {
+    const date = new Date(dateValue);
+    if (Number.isNaN(date.getTime())) {
+        throw new Error("Invalid compensation session date");
+    }
+    return {
+        year: date.getUTCFullYear(),
+        month: date.getUTCMonth(),
+        day: date.getUTCDate()
+    };
+}
+
+function academyDateTimeToUtc(dateValue, timeValue) {
+    const { year, month, day } = getAcademyDateParts(dateValue);
+    const match = /^(\d{1,2}):(\d{2})$/.exec(String(timeValue || ""));
+    if (!match) throw new Error("Invalid compensation session time");
+
+    const hour = Number(match[1]);
+    const minute = Number(match[2]);
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+        throw new Error("Invalid compensation session time");
+    }
+
+    return new Date(Date.UTC(year, month, day, hour, minute) - ACADEMY_UTC_OFFSET_MINUTES * 60000);
+}
+
+function getAcademyDayBounds(dateValue) {
+    const { year, month, day } = getAcademyDateParts(dateValue);
+    const start = new Date(Date.UTC(year, month, day));
+    return { start, end: new Date(start.getTime() + 86400000 - 1) };
+}
+
+
 const { protect, authorize } = require("../middleware/authMiddleware");
 
 const {
@@ -149,11 +188,9 @@ if (
 
         const now = new Date();
 
-        const [startHour,startMinute] = session.startTime.split(":");
-
-        const start = new Date(session.date);
-        start.setHours(startHour,startMinute,0);
-
+        // The scheduled wall-clock time belongs to Asia/Kolkata, not the
+        // student's browser zone or the backend server's operating-system zone.
+        const start = academyDateTimeToUtc(session.date, session.startTime);
         const bufferEnd = new Date(start.getTime() + (10 * 60000));
 
         if(now <= bufferEnd){
@@ -174,11 +211,8 @@ if (!existingStudent) {
 }
             await session.save();
 
-            const startOfDay = new Date(session.date);
-            startOfDay.setHours(0,0,0,0);
-
-            const endOfDay = new Date(session.date);
-            endOfDay.setHours(23,59,59,999);
+            const { start: startOfDay, end: endOfDay } =
+                getAcademyDayBounds(session.date);
 
             await Attendance.findOneAndUpdate(
             {

@@ -28,6 +28,38 @@ const DailyClassRegister =
 
 const { protect, authorize } = require("../middleware/authMiddleware");
 
+// Compensation sessions are scheduled in the academy's Asia/Kolkata time zone.
+// Convert stored calendar date + HH:mm into an absolute instant, independent
+// of the server machine's configured time zone.
+const ACADEMY_UTC_OFFSET_MINUTES = 330;
+
+function getAcademyDateParts(dateValue) {
+    const date = new Date(dateValue);
+    if (Number.isNaN(date.getTime())) {
+        throw new Error("Invalid compensation session date");
+    }
+    return {
+        year: date.getUTCFullYear(),
+        month: date.getUTCMonth(),
+        day: date.getUTCDate()
+    };
+}
+
+function academyDateTimeToUtc(dateValue, timeValue) {
+    const { year, month, day } = getAcademyDateParts(dateValue);
+    const match = /^(\d{1,2}):(\d{2})$/.exec(String(timeValue || ""));
+    if (!match) throw new Error("Invalid compensation session time");
+
+    const hour = Number(match[1]);
+    const minute = Number(match[2]);
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+        throw new Error("Invalid compensation session time");
+    }
+
+    return new Date(Date.UTC(year, month, day, hour, minute) - ACADEMY_UTC_OFFSET_MINUTES * 60000);
+}
+
+
 const {
     sendWhatsAppTemplate
 } = require("../services/whatsappService");
@@ -586,11 +618,7 @@ router.put("/mark-session-present/:id", protect, authorize("teacher"), async (re
 
         const now = new Date();
 
-        const [startHour,startMinute] = session.startTime.split(":");
-
-        const sessionStart = new Date(session.date);
-        sessionStart.setHours(startHour,startMinute,0);
-
+        const sessionStart = academyDateTimeToUtc(session.date, session.startTime);
         const bufferEnd = new Date(sessionStart.getTime() + (10 * 60000));
 
         let lateMinutes = 0;
@@ -599,9 +627,10 @@ router.put("/mark-session-present/:id", protect, authorize("teacher"), async (re
         if(now > bufferEnd){
             lateMinutes = Math.floor((now - sessionStart)/60000);
 
-            const [endHour,endMinute] = session.endTime.split(":");
-            const sessionEnd = new Date(session.date);
-            sessionEnd.setHours(endHour,endMinute,0);
+            let sessionEnd = academyDateTimeToUtc(session.date, session.endTime);
+            if (sessionEnd <= sessionStart) {
+                sessionEnd = new Date(sessionEnd.getTime() + 86400000);
+            }
 
             const maxLate = Math.floor((sessionEnd - sessionStart)/60000);
 
