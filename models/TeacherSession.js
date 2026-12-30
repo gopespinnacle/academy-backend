@@ -8,11 +8,10 @@ ref:"User",
 required:true
 },
 
-schedule:{
-type: mongoose.Schema.Types.ObjectId,
-ref:"TeacherSchedule"
+schedule: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "TeacherStudentSchedule"
 },
-
 className:String,
 
 subject:String,
