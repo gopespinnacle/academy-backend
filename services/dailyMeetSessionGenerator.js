@@ -63,7 +63,9 @@ function getIndiaMinutesNow() {
     return hour * 60 + minute;
 }
 
-function getNextOccurrence(day, startTime) {
+
+function getNextOccurrence(day, startTime, endTime) {
+
     const weekdays = [
         "Sunday", "Monday", "Tuesday",
         "Wednesday", "Thursday", "Friday", "Saturday"
@@ -76,26 +78,61 @@ function getNextOccurrence(day, startTime) {
 
     if (targetIndex === -1) return null;
 
-    const match = /^(\d{2}):(\d{2})$/.exec(
-        String(startTime || "")
-    );
+    function parseTime(value) {
+        const match = /^(\d{2}):(\d{2})$/.exec(
+            String(value || "")
+        );
 
-    if (!match) return null;
+        if (!match) return null;
 
-    const hour = Number(match[1]);
-    const minute = Number(match[2]);
+        const hour = Number(match[1]);
+        const minute = Number(match[2]);
 
-    if (hour > 23 || minute > 59) return null;
+        if (hour > 23 || minute > 59) return null;
+
+        return hour * 60 + minute;
+    }
+
+    const startMinutes = parseTime(startTime);
+    const endMinutes = parseTime(endTime);
+
+    if (startMinutes === null || endMinutes === null) {
+        return null;
+    }
 
     let difference =
         (targetIndex - currentIndex + 7) % 7;
 
-    // If today's class has already started, schedule next week's occurrence.
-    if (
-        difference === 0 &&
-        getIndiaMinutesNow() >= hour * 60 + minute
-    ) {
-        difference = 7;
+    const currentMinutes = getIndiaMinutesNow();
+
+    // If today is the scheduled day:
+    if (difference === 0) {
+
+        let adjustedEndMinutes = endMinutes;
+
+        // Support classes crossing midnight.
+        if (adjustedEndMinutes <= startMinutes) {
+            adjustedEndMinutes += 1440;
+        }
+
+        let adjustedCurrentMinutes = currentMinutes;
+
+        if (
+            adjustedEndMinutes > 1440 &&
+            currentMinutes < startMinutes
+        ) {
+            adjustedCurrentMinutes += 1440;
+        }
+
+        // Keep today's session before and during class.
+        if (
+            adjustedCurrentMinutes <= adjustedEndMinutes
+        ) {
+            difference = 0;
+        } else {
+            // Today's class has finished.
+            difference = 7;
+        }
     }
 
     const occurrenceDate = new Date(
@@ -104,6 +141,7 @@ function getNextOccurrence(day, startTime) {
 
     return getIndiaDateInfo(occurrenceDate);
 }
+
 
 async function waitForApiInterval() {
     const elapsed = Date.now() - lastApiRequestAt;
@@ -169,9 +207,10 @@ async function generateOneSchedule(scheduleId) {
     }
 
     const occurrence = getNextOccurrence(
-        schedule.day,
-        schedule.startTime
-    );
+    schedule.day,
+    schedule.startTime,
+    schedule.endTime
+);
 
     if (!occurrence) {
         throw new Error(
