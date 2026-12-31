@@ -229,9 +229,15 @@ async function generateOneSchedule(scheduleId, today) {
 }
 
 async function generateForSchedule(scheduleId, today) {
-    const key = String(scheduleId);
+    // Separate duplicate protection for each date and schedule.
+    const key = `${today.dateKey}:${String(scheduleId)}`;
 
+    // If generation is already running, reuse the same task.
     if (runningSchedules.has(key)) {
+        console.log(
+            `GPA: Duplicate generation prevented for ${key}`
+        );
+
         return runningSchedules.get(key);
     }
 
