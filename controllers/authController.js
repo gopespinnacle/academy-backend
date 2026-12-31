@@ -71,7 +71,11 @@ if (role === "founder") {
     }
 };
 
-
+if (role === "chief_director") {
+    return res.status(403).json({
+        message: "Chief Director account must be created by the Founder."
+    });
+}
 /* ================= LOGIN ================= */
 
 /* ================= LOGIN ================= */
