@@ -127,15 +127,19 @@ router.get(
                 dateValues[part.type] = part.value;
             });
 
-            const start = new Date(Date.UTC(
-                Number(dateValues.year),
-                Number(dateValues.month) - 1,
-                Number(dateValues.day)
-            ));
+          // Convert India midnight to the correct UTC instant.
+// IST is UTC + 05:30.
+const start = new Date(
+    Date.UTC(
+        Number(dateValues.year),
+        Number(dateValues.month) - 1,
+        Number(dateValues.day)
+    ) - (330 * 60 * 1000)
+);
 
-            const end = new Date(
-                start.getTime() + 86400000 - 1
-            );
+const end = new Date(
+    start.getTime() + 86400000 - 1
+);
 
             // Return only sessions assigned to this student.
             const sessions = await TeacherSession.find({
