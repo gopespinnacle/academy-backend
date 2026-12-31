@@ -569,6 +569,81 @@ router.get(
     }
 );
 
+
+
+/* ==========================================
+   FOUNDER - VIEW SCIENCE TEST RESULTS
+========================================== */
+
+router.get(
+    "/founder/science-results",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+        try {
+            const attempts = await ChampionshipScienceAttempt.find({
+                status: { $in: ["submitted", "expired"] }
+            })
+            .populate("participantUser", "name email")
+            .populate(
+                "registration",
+                "participantId studentName grade"
+            )
+            .sort({
+                correctCount: -1,
+                durationSeconds: 1
+            })
+            .lean();
+
+            const results = attempts.map(attempt => ({
+                attemptId: attempt._id,
+
+                participantId:
+                    attempt.registration?.participantId || "-",
+
+                studentName:
+                    attempt.registration?.studentName ||
+                    attempt.participantUser?.name ||
+                    "-",
+
+                grade: attempt.grade || "-",
+
+                correctCount: attempt.correctCount || 0,
+
+                incorrectCount: attempt.incorrectCount || 0,
+
+                unansweredCount: attempt.unansweredCount || 0,
+
+                score: attempt.score || 0,
+
+                durationSeconds: attempt.durationSeconds || 0,
+
+                submittedAt: attempt.submittedAt,
+
+                status: attempt.status
+            }));
+
+            return res.json({
+                success: true,
+                total: results.length,
+                results
+            });
+
+        } catch (error) {
+            console.error(
+                "FOUNDER SCIENCE RESULTS ERROR:",
+                error
+            );
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to load Science results."
+            });
+        }
+    }
+);
+
+
 /* ==========================================
    FOUNDER - DRAWING TOPIC MANAGEMENT
 ========================================== */
