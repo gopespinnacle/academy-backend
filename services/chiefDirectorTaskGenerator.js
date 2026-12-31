@@ -116,6 +116,15 @@ async function generateChiefDirectorDailyTasks(now = new Date()) {
     if (!director) return { created: 0, message: "No Chief Director account found." };
 
     const workDate = indiaDateKey(now);
+    // Official task commencement date
+const TASK_START_DATE = "2027-01-04";
+
+if (workDate < TASK_START_DATE) {
+    return {
+        created: 0,
+        message: "Daily tasks will officially start on 4 January 2027."
+    };
+}
     const deadlineAt = indiaDeadline(workDate);
     let created = 0;
 

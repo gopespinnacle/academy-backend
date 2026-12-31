@@ -9,7 +9,10 @@ const historyEntry = (req, action, note = "") => ({
 
 exports.getMyTasks = async (req, res) => {
     try {
-        const tasks = await ChiefDirectorTask.find({ assignee: req.user._id })
+        const tasks = await ChiefDirectorTask.find({
+    assignee: req.user._id,
+    workDate: { $gte: "2027-01-04" }
+})
             .sort({ deadlineAt: 1, createdAt: -1 }).lean();
         const today = indiaDateKey();
         return res.json({
