@@ -42,8 +42,13 @@ async function createGoogleMeet() {
         const meet = createGoogleMeetClient();
 
         const response = await meet.spaces.create({
-            requestBody: {}
-        });
+    requestBody: {
+        config: {
+            accessType: "OPEN",
+            entryPointAccess: "ALL"
+        }
+    }
+});
 
         const meetingUri = response.data.meetingUri;
 
