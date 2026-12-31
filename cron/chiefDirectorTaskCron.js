@@ -33,7 +33,8 @@ function startChiefDirectorTaskCron() {
     started = true;
 
     // 10:30 AM Asia/Kolkata, Monday through Sunday.
-    cron.schedule("30 10 * * *", async () => {
+    cron.schedule(
+    "0 4 * * *", async () => {
         try {
             const result = await generateChiefDirectorDailyTasks();
             console.log("CHIEF DIRECTOR DAILY TASK GENERATION:", result);
@@ -58,10 +59,24 @@ function startChiefDirectorTaskCron() {
         }
     }, { timezone: "Asia/Kolkata" });
 
-    // Recover tasks if the server was unavailable at the scheduled generation time.
-    generateChiefDirectorDailyTasks().catch(err =>
-        console.error("CHIEF DIRECTOR STARTUP TASK RECOVERY ERROR:", err)
-    );
+    // Generate today's tasks on startup only if 4:00 AM has passed.
+// Recover tasks if Render was unavailable at 4:00 AM.
+
+const currentIndiaTime = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+}).format(new Date());
+
+if (currentIndiaTime >= "04:00") {
+    generateChiefDirectorDailyTasks().catch(error => {
+        console.error(
+            "STARTUP TASK GENERATION ERROR:",
+            error
+        );
+    });
+}
 }
 
 module.exports = { startChiefDirectorTaskCron };
