@@ -14,18 +14,18 @@ const API_INTERVAL_MS = 15000;
 const sleep = ms =>
     new Promise(resolve => setTimeout(resolve, ms));
 
-// Prevent duplicate generation for the same schedule in this process.
 const runningSchedules = new Map();
 let lastApiRequestAt = 0;
 
-function getIndiaDateInfo(date = new Date()) {
+// Get today's date and weekday in Indian time.
+function getIndiaDateInfo() {
     const parts = new Intl.DateTimeFormat("en-GB", {
         timeZone: TIME_ZONE,
         year: "numeric",
         month: "2-digit",
         day: "2-digit",
         weekday: "long"
-    }).formatToParts(date);
+    }).formatToParts(new Date());
 
     const get = type =>
         parts.find(p => p.type === type)?.value;
@@ -44,104 +44,38 @@ function getIndiaDateInfo(date = new Date()) {
     };
 }
 
-function getIndiaMinutesNow() {
-    const parts = new Intl.DateTimeFormat("en-GB", {
-        timeZone: TIME_ZONE,
-        hour: "2-digit",
-        minute: "2-digit",
-        hourCycle: "h23"
-    }).formatToParts(new Date());
-
-    const hour = Number(
-        parts.find(p => p.type === "hour")?.value
-    );
-
-    const minute = Number(
-        parts.find(p => p.type === "minute")?.value
-    );
-
-    return hour * 60 + minute;
-}
-
-
-function getNextOccurrence(day, startTime, endTime) {
-
-    const weekdays = [
-        "Sunday", "Monday", "Tuesday",
-        "Wednesday", "Thursday", "Friday", "Saturday"
-    ];
-
-    const today = getIndiaDateInfo();
-
-    const currentIndex = weekdays.indexOf(today.day);
-    const targetIndex = weekdays.indexOf(day);
-
-    if (targetIndex === -1) return null;
-
-    function parseTime(value) {
+function getScheduledEndDate(dateStart, endTime, startTime) {
+    const parseTime = value => {
         const match = /^(\d{2}):(\d{2})$/.exec(
             String(value || "")
         );
 
-        if (!match) return null;
+        if (!match) {
+            throw new Error(`Invalid schedule time: ${value}`);
+        }
 
         const hour = Number(match[1]);
         const minute = Number(match[2]);
 
-        if (hour > 23 || minute > 59) return null;
+        if (hour > 23 || minute > 59) {
+            throw new Error(`Invalid schedule time: ${value}`);
+        }
 
         return hour * 60 + minute;
-    }
+    };
 
     const startMinutes = parseTime(startTime);
-    const endMinutes = parseTime(endTime);
+    let endMinutes = parseTime(endTime);
 
-    if (startMinutes === null || endMinutes === null) {
-        return null;
+    // Support periods crossing midnight.
+    if (endMinutes <= startMinutes) {
+        endMinutes += 1440;
     }
 
-    let difference =
-        (targetIndex - currentIndex + 7) % 7;
-
-    const currentMinutes = getIndiaMinutesNow();
-
-    // If today is the scheduled day:
-    if (difference === 0) {
-
-        let adjustedEndMinutes = endMinutes;
-
-        // Support classes crossing midnight.
-        if (adjustedEndMinutes <= startMinutes) {
-            adjustedEndMinutes += 1440;
-        }
-
-        let adjustedCurrentMinutes = currentMinutes;
-
-        if (
-            adjustedEndMinutes > 1440 &&
-            currentMinutes < startMinutes
-        ) {
-            adjustedCurrentMinutes += 1440;
-        }
-
-        // Keep today's session before and during class.
-        if (
-            adjustedCurrentMinutes <= adjustedEndMinutes
-        ) {
-            difference = 0;
-        } else {
-            // Today's class has finished.
-            difference = 7;
-        }
-    }
-
-    const occurrenceDate = new Date(
-        today.start.getTime() + difference * 86400000
+    return new Date(
+        dateStart.getTime() + endMinutes * 60000
     );
-
-    return getIndiaDateInfo(occurrenceDate);
 }
-
 
 async function waitForApiInterval() {
     const elapsed = Date.now() - lastApiRequestAt;
@@ -160,8 +94,8 @@ async function createMeetWithRetry() {
         try {
             const result = await createGoogleMeet();
             lastApiRequestAt = Date.now();
-            return result;
 
+            return result;
         } catch (error) {
             lastApiRequestAt = Date.now();
 
@@ -184,7 +118,8 @@ async function createMeetWithRetry() {
     }
 }
 
-async function generateOneSchedule(scheduleId) {
+// Generate one meeting link for one scheduled period today.
+async function generateOneSchedule(scheduleId, today) {
     const schedule = await TeacherStudentSchedule.findById(
         scheduleId
     ).populate("teacher", "name");
@@ -197,95 +132,56 @@ async function generateOneSchedule(scheduleId) {
         throw new Error("Schedule teacher not found.");
     }
 
+    // Only generate links for today's scheduled weekday.
+    if (schedule.day !== today.day) {
+        return {
+            status: "skipped",
+            reason: "Not scheduled for today."
+        };
+    }
+
     const assignedStudents =
         (schedule.assignments || [])
             .map(item => item.student?._id || item.student)
             .filter(Boolean);
 
-    if (!assignedStudents.length) {
-        return { status: "skipped", reason: "No assigned students." };
-    }
-
-    const occurrence = getNextOccurrence(
-    schedule.day,
-    schedule.startTime,
-    schedule.endTime
-);
-
-    if (!occurrence) {
-        throw new Error(
-            `Invalid schedule day or start time: ${schedule.day}, ${schedule.startTime}`
-        );
-    }
-
+    // Check whether today's session already exists.
     let session = await TeacherSession.findOne({
-        teacher: schedule.teacher._id,
         schedule: schedule._id,
         date: {
-            $gte: occurrence.start,
-            $lte: occurrence.end
+            $gte: today.start,
+            $lte: today.end
         },
         sessionType: "Regular"
     });
 
+    // Never generate another link if today's link already exists.
     if (session?.meetingLink) {
         return {
             status: "skipped",
-            reason: "Meeting link already exists.",
+            reason: "Today's meeting link already exists.",
             sessionId: session._id,
-            date: occurrence.dateKey
+            date: today.dateKey
         };
     }
 
-    const meet = await createMeetWithRetry();
+    const meetingEndAt = getScheduledEndDate(
+        today.start,
+        schedule.endTime,
+        schedule.startTime
+    );
 
     const meetingCreatedAt = new Date();
 
-// Expiry: 24 hours after the scheduled class ends.
-const [endHour, endMinute] = String(schedule.endTime)
-    .split(":")
-    .map(Number);
+    const meetingExpiresAt = new Date(
+        meetingEndAt.getTime() + 24 * 60 * 60 * 1000
+    );
 
-if (
-    !Number.isInteger(endHour) ||
-    !Number.isInteger(endMinute) ||
-    endHour < 0 || endHour > 23 ||
-    endMinute < 0 || endMinute > 59
-) {
-    throw new Error("Invalid schedule end time.");
-}
-
-const meetingEndAt = new Date(
-    occurrence.start.getTime() +
-    (endHour * 60 + endMinute) * 60000
-);
-
-const meetingExpiresAt = new Date(
-    meetingEndAt.getTime() + 24 * 60 * 60 * 1000
-);
+    // Create a fresh Google Meet space.
+    const meet = await createMeetWithRetry();
 
     if (!meet?.meetingUri) {
         throw new Error("Google did not return a meeting URL.");
-    }
-    
-
-   if (session) {
-    session.meetingLink = meet.meetingUri;
-
-    if (TeacherSession.schema.path("spaceName")) {
-        session.spaceName = meet.spaceName || "";
-    }
-
-    session.meetingCreatedAt = meetingCreatedAt;
-    session.meetingExpiresAt = meetingExpiresAt;
-
-    await session.save();
-
-        return {
-            status: "repaired",
-            sessionId: session._id,
-            date: occurrence.dateKey
-        };
     }
 
     const subject = Array.isArray(schedule.subject)
@@ -293,26 +189,34 @@ const meetingExpiresAt = new Date(
         : schedule.subject || "";
 
     const sessionData = {
-    teacher: schedule.teacher._id,
-    teacherName: schedule.teacher.name,
-    schedule: schedule._id,
-    className: schedule.className,
-    subject,
-    day: schedule.day,
-    date: occurrence.start,
-    startTime: schedule.startTime,
-    endTime: schedule.endTime,
-    meetingLink: meet.meetingUri,
-    meetingCreatedAt,
-    meetingExpiresAt,
-    assignedStudents,
-    sessionType: "Regular",
-    status: "Pending",
-    joinBufferMinutes: 10
-};
+        teacher: schedule.teacher._id,
+        teacherName: schedule.teacher.name,
+        schedule: schedule._id,
+        className: schedule.className,
+        subject,
+        day: schedule.day,
+        date: today.start,
+        startTime: schedule.startTime,
+        endTime: schedule.endTime,
+        meetingLink: meet.meetingUri,
+        spaceName: meet.spaceName || "",
+        meetingCreatedAt,
+        meetingExpiresAt,
+        assignedStudents,
+        sessionType: "Regular",
+        status: "Pending",
+        joinBufferMinutes: 10
+    };
 
-    if (TeacherSession.schema.path("spaceName")) {
-        sessionData.spaceName = meet.spaceName || "";
+    if (session) {
+        Object.assign(session, sessionData);
+        await session.save();
+
+        return {
+            status: "repaired",
+            sessionId: session._id,
+            date: today.dateKey
+        };
     }
 
     session = await TeacherSession.create(sessionData);
@@ -320,21 +224,20 @@ const meetingExpiresAt = new Date(
     return {
         status: "created",
         sessionId: session._id,
-        date: occurrence.dateKey
+        date: today.dateKey
     };
 }
 
-async function generateForSchedule(scheduleId) {
+async function generateForSchedule(scheduleId, today) {
     const key = String(scheduleId);
 
-    // Concurrent requests for the same schedule share one generation task.
     if (runningSchedules.has(key)) {
         return runningSchedules.get(key);
     }
 
     const task = (async () => {
         try {
-            return await generateOneSchedule(scheduleId);
+            return await generateOneSchedule(scheduleId, today);
         } finally {
             runningSchedules.delete(key);
         }
@@ -345,8 +248,13 @@ async function generateForSchedule(scheduleId) {
     return task;
 }
 
+// Main daily generator.
 async function generateDailyMeetSessions() {
+    const today = getIndiaDateInfo();
+
     const result = {
+        date: today.dateKey,
+        weekday: today.day,
         created: 0,
         repaired: 0,
         skipped: 0,
@@ -354,16 +262,28 @@ async function generateDailyMeetSessions() {
         details: []
     };
 
-    const schedules = await TeacherStudentSchedule.find()
-        .select("_id");
+    const schedules = await TeacherStudentSchedule.find({
+        day: today.day
+    }).select("_id");
+
+    console.log(
+        `GPA: Generating meetings for ${today.day}, ${today.dateKey}. Periods found: ${schedules.length}`
+    );
 
     for (const schedule of schedules) {
         try {
-            const outcome = await generateForSchedule(schedule._id);
+            const outcome = await generateForSchedule(
+                schedule._id,
+                today
+            );
 
-            if (outcome.status === "created") result.created++;
-            else if (outcome.status === "repaired") result.repaired++;
-            else result.skipped++;
+            if (outcome.status === "created") {
+                result.created++;
+            } else if (outcome.status === "repaired") {
+                result.repaired++;
+            } else {
+                result.skipped++;
+            }
 
             result.details.push({
                 scheduleId: String(schedule._id),
@@ -387,6 +307,8 @@ async function generateDailyMeetSessions() {
         }
     }
 
+    console.log("GPA DAILY MEET GENERATION:", result);
+
     return {
         success: result.failed === 0,
         ...result
@@ -394,7 +316,9 @@ async function generateDailyMeetSessions() {
 }
 
 async function generateMeetForSchedule(scheduleId) {
-    return generateForSchedule(scheduleId);
+    const today = getIndiaDateInfo();
+
+    return generateForSchedule(scheduleId, today);
 }
 
 module.exports = {

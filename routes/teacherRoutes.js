@@ -553,54 +553,88 @@ router.post("/request-modification", async (req, res) => {
 
 /* ================= TODAY SESSIONS ================= */
 
-router.get("/today-sessions", protect, authorize("teacher"), async (req,res)=>{
-    try{
-        const teacherId = req.user.id;
 
-        // Get today's date boundaries in Indian Standard Time.
-const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit"
-}).formatToParts(new Date());
+/* ================= TODAY SESSIONS ================= */
 
-const getPart = type =>
-    parts.find(part => part.type === type)?.value;
+router.get(
+    "/today-sessions",
+    protect,
+    authorize("teacher"),
+    async (req, res) => {
+        try {
+            const teacherId = req.user.id;
 
-const dateKey =
-    `${getPart("year")}-${getPart("month")}-${getPart("day")}`;
+            // Today's date boundaries in India.
+            const parts = new Intl.DateTimeFormat("en-GB", {
+                timeZone: "Asia/Kolkata",
+                year: "numeric",
+                month: "2-digit",
+                day: "2-digit"
+            }).formatToParts(new Date());
 
-const start = new Date(`${dateKey}T00:00:00+05:30`);
+            const getPart = type =>
+                parts.find(part => part.type === type)?.value;
 
-const end = new Date(
-    start.getTime() + 24 * 60 * 60 * 1000 - 1
+            const dateKey =
+                `${getPart("year")}-${getPart("month")}-${getPart("day")}`;
+
+            const start = new Date(
+                `${dateKey}T00:00:00+05:30`
+            );
+
+            const end = new Date(
+                start.getTime() + 86400000 - 1
+            );
+
+            // Include periods where this teacher is the assistant.
+            const assistantSchedules =
+                await TeacherStudentSchedule.find({
+                    assistantTeacher: teacherId
+                }).distinct("_id");
+
+            const sessions = await TeacherSession.find({
+                $or: [
+                    { teacher: teacherId },
+                    { schedule: { $in: assistantSchedules } }
+                ],
+                date: {
+                    $gte: start,
+                    $lte: end
+                }
+            }).sort({ startTime: 1 });
+
+            const safeSessions = sessions.map(session => {
+                const data = session.toObject();
+
+                if (
+                    data.meetingExpiresAt &&
+                    new Date() >= new Date(data.meetingExpiresAt)
+                ) {
+                    data.meetingLink = "";
+                }
+
+                return data;
+            });
+
+            return res.json({
+                success: true,
+                sessions: safeSessions
+            });
+
+        } catch (err) {
+            console.error(
+                "TEACHER TODAY SESSIONS ERROR:",
+                err
+            );
+
+            return res.status(500).json({
+                success: false,
+                message: "Error loading today's sessions."
+            });
+        }
+    }
 );
 
-        const sessions = await TeacherSession.find({
-            teacher: teacherId,
-            date: { $gte: startOfDay, $lte: endOfDay }
-        });
-
-        const safeSessions = sessions.map(session => {
-    const data = session.toObject();
-
-    if (
-        data.meetingExpiresAt &&
-        new Date() >= new Date(data.meetingExpiresAt)
-    ) {
-        data.meetingLink = "";
-    }
-
-    return data;
-});
-
-res.json({ sessions: safeSessions });
-
-    }catch(err){
-        res.status(500).json({message:"Error loading sessions"});
-    }
-});
 
 
 /* ================= TEACHER COMPENSATION SESSIONS ================= */

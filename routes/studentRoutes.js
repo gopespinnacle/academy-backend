@@ -45,18 +45,52 @@ function getAcademyDateParts(dateValue) {
     };
 }
 
-function academyDateTimeToUtc(dateValue, timeValue) {
-    const { year, month, day } = getAcademyDateParts(dateValue);
-    const match = /^(\d{1,2}):(\d{2})$/.exec(String(timeValue || ""));
-    if (!match) throw new Error("Invalid compensation session time");
+function getIndiaDateParts(dateValue) {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+    }).formatToParts(new Date(dateValue));
+
+    const get = type =>
+        parts.find(part => part.type === type)?.value;
+
+    return {
+        year: Number(get("year")),
+        month: Number(get("month")) - 1,
+        day: Number(get("day"))
+    };
+}
+
+function academyDateTimeToUtc(
+    dateValue,
+    timeValue,
+    useIndiaCalendarDate = false
+) {
+    const { year, month, day } = useIndiaCalendarDate
+        ? getIndiaDateParts(dateValue)
+        : getAcademyDateParts(dateValue);
+
+    const match = /^(\d{1,2}):(\d{2})$/.exec(
+        String(timeValue || "")
+    );
+
+    if (!match) {
+        throw new Error("Invalid compensation session time");
+    }
 
     const hour = Number(match[1]);
     const minute = Number(match[2]);
+
     if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
         throw new Error("Invalid compensation session time");
     }
 
-    return new Date(Date.UTC(year, month, day, hour, minute) - ACADEMY_UTC_OFFSET_MINUTES * 60000);
+    return new Date(
+        Date.UTC(year, month, day, hour, minute) -
+        ACADEMY_UTC_OFFSET_MINUTES * 60000
+    );
 }
 
 function getAcademyDayBounds(dateValue) {
@@ -273,15 +307,20 @@ router.post(
 
             const now = new Date();
 
-            const start = academyDateTimeToUtc(
-                session.date,
-                session.startTime
-            );
+            const useIndiaCalendarDate =
+    session.sessionType === "Regular";
 
-            let end = academyDateTimeToUtc(
-                session.date,
-                session.endTime
-            );
+const start = academyDateTimeToUtc(
+    session.date,
+    session.startTime,
+    useIndiaCalendarDate
+);
+
+let end = academyDateTimeToUtc(
+    session.date,
+    session.endTime,
+    useIndiaCalendarDate
+);
 
             if (end <= start) {
                 end = new Date(end.getTime() + 86400000);

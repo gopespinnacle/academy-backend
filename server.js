@@ -2582,11 +2582,43 @@ mongoose
                 "accounts updated"
             );
 
-        } catch (migrationError) {
+                } catch (migrationError) {
 
             console.error(
                 "❌ Championship password migration error:",
                 migrationError
+            );
+
+        }
+
+        // ==========================================
+        // GPA DAILY GOOGLE MEET RECOVERY
+        // ==========================================
+
+        try {
+
+            console.log(
+                "GPA: Checking today's missing Google Meet links..."
+            );
+
+            const {
+                generateDailyMeetSessions
+            } = require("./services/dailyMeetSessionGenerator");
+
+            const result =
+                await generateDailyMeetSessions();
+
+            console.log(
+                "GPA STARTUP MEET RECOVERY COMPLETE:",
+                result
+            );
+
+        } catch (meetRecoveryError) {
+
+            console.error(
+                "GPA STARTUP MEET RECOVERY ERROR:",
+                meetRecoveryError.response?.data ||
+                meetRecoveryError.message
             );
 
         }
