@@ -557,9 +557,25 @@ router.get("/today-sessions", protect, authorize("teacher"), async (req,res)=>{
     try{
         const teacherId = req.user.id;
 
-        const today = new Date();
-        const startOfDay = new Date(today.setHours(0,0,0,0));
-        const endOfDay = new Date(today.setHours(23,59,59,999));
+        // Get today's date boundaries in Indian Standard Time.
+const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+}).formatToParts(new Date());
+
+const getPart = type =>
+    parts.find(part => part.type === type)?.value;
+
+const dateKey =
+    `${getPart("year")}-${getPart("month")}-${getPart("day")}`;
+
+const start = new Date(`${dateKey}T00:00:00+05:30`);
+
+const end = new Date(
+    start.getTime() + 24 * 60 * 60 * 1000 - 1
+);
 
         const sessions = await TeacherSession.find({
             teacher: teacherId,
