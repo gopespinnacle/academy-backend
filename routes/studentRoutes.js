@@ -108,12 +108,15 @@ router.get(
 
 /* ================= TODAY SESSIONS ================= */
 
+
 router.get(
     "/today-sessions",
     protect,
     authorize("student"),
     async (req, res) => {
         try {
+            const studentId = req.user._id;
+
             // Get today's date in India.
             const parts = new Intl.DateTimeFormat("en-GB", {
                 timeZone: "Asia/Kolkata",
@@ -122,29 +125,32 @@ router.get(
                 day: "2-digit"
             }).formatToParts(new Date());
 
-            const dateValues = {};
+            const values = {};
             parts.forEach(part => {
-                dateValues[part.type] = part.value;
+                values[part.type] = part.value;
             });
 
-          // Convert India midnight to the correct UTC instant.
-// IST is UTC + 05:30.
-const start = new Date(
-    Date.UTC(
-        Number(dateValues.year),
-        Number(dateValues.month) - 1,
-        Number(dateValues.day)
-    ) - (330 * 60 * 1000)
-);
+            // Convert IST midnight to UTC.
+            const start = new Date(
+                Date.UTC(
+                    Number(values.year),
+                    Number(values.month) - 1,
+                    Number(values.day)
+                ) - 330 * 60 * 1000
+            );
 
-const end = new Date(
-    start.getTime() + 86400000 - 1
-);
+            const end = new Date(
+                start.getTime() + 86400000 - 1
+            );
 
-            // Return only sessions assigned to this student.
+            // Find sessions assigned to this student today.
             const sessions = await TeacherSession.find({
-                date: { $gte: start, $lte: end },
-                assignedStudents: req.user._id
+                date: {
+                    $gte: start,
+                    $lte: end
+                },
+                assignedStudents: studentId,
+                sessionType: "Regular"
             })
             .populate("teacher", "name subject")
             .lean();
@@ -152,27 +158,48 @@ const end = new Date(
             const now = new Date();
 
             const safeSessions = sessions.map(session => {
-                const expired =
-                    !session.meetingExpiresAt ||
-                    now >= new Date(session.meetingExpiresAt);
+                const expiry = session.meetingExpiresAt
+                    ? new Date(session.meetingExpiresAt)
+                    : null;
 
                 return {
                     ...session,
-                    meetingLink: expired ? "" : session.meetingLink
+                    meetingLink:
+                        expiry && now < expiry
+                            ? session.meetingLink
+                            : ""
                 };
             });
 
-            res.json({ sessions: safeSessions });
+            console.log(
+                "STUDENT TODAY SESSIONS:",
+                String(studentId),
+                safeSessions.map(s => ({
+                    sessionId: s._id,
+                    scheduleId: s.schedule,
+                    className: s.className,
+                    subject: s.subject,
+                    assignedStudents: s.assignedStudents
+                }))
+            );
+
+            return res.json({
+                sessions: safeSessions
+            });
 
         } catch (error) {
-            console.error("STUDENT TODAY SESSIONS ERROR:", error);
+            console.error(
+                "STUDENT TODAY SESSIONS ERROR:",
+                error
+            );
 
-            res.status(500).json({
+            return res.status(500).json({
                 message: "Unable to load today's sessions."
             });
         }
     }
 );
+
 
 
 /* ================= STUDENT COMPENSATION SESSIONS ================= */
