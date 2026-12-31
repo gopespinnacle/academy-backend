@@ -2944,6 +2944,98 @@ router.get("/schedules", protect, authorize("founder"), async (req, res) => {
 });
 
 
+/* =========================================================
+   FOUNDER - DAILY GOOGLE MEET SESSIONS
+   Returns the generated Meet link for each scheduled period.
+   ========================================================= */
+
+router.get(
+    "/daily-meet-sessions",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+        try {
+            const { date } = req.query;
+
+            if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Valid date is required."
+                });
+            }
+
+            const [year, month, day] = date.split("-").map(Number);
+
+            const startDate = new Date(
+                Date.UTC(year, month - 1, day) - (330 * 60 * 1000)
+            );
+
+            const validDate = new Date(
+                Date.UTC(year, month - 1, day)
+            );
+
+            if (
+                validDate.getUTCFullYear() !== year ||
+                validDate.getUTCMonth() !== month - 1 ||
+                validDate.getUTCDate() !== day
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid date."
+                });
+            }
+
+            const endDate = new Date(
+                startDate.getTime() + 86400000
+            );
+
+            const sessions = await TeacherSession.find({
+                date: {
+                    $gte: startDate,
+                    $lt: endDate
+                },
+                sessionType: "Regular"
+            })
+                .populate("teacher", "name teacherId mobile")
+                .sort({ startTime: 1 })
+                .lean();
+
+            const now = new Date();
+
+            const safeSessions = sessions.map(session => {
+                const expired =
+                    !session.meetingExpiresAt ||
+                    now >= new Date(session.meetingExpiresAt);
+
+                return {
+                    ...session,
+                    meetingLink: expired
+                        ? ""
+                        : (session.meetingLink || "")
+                };
+            });
+
+            return res.json({
+                success: true,
+                date,
+                count: safeSessions.length,
+                sessions: safeSessions
+            });
+
+        } catch (error) {
+            console.error(
+                "FOUNDER DAILY MEET SESSIONS ERROR:",
+                error
+            );
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to load daily Meet sessions."
+            });
+        }
+    }
+);
+
 /* ==========================================
    DAILY SCHEDULE REGISTER & HOMEWORK STATUS
 ========================================== */
