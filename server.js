@@ -48,6 +48,9 @@ const registerMeetingSocket =
 const meetingMemory =
     require("./core/meetingMemory");
 
+    const chiefDirectorTaskRoutes =
+    require("./routes/chiefDirectorTaskRoutes");
+
 
 // =========================================================
 // FILE STORAGE
@@ -249,6 +252,16 @@ require("./cron/attendanceAutoExit");
 
 require("./cron/compensationSessionCleanup");
 
+// =========================================================
+// CHIEF DIRECTOR DAILY TASK GENERATOR
+// =========================================================
+
+const {
+    startChiefDirectorTaskCron
+} = require("./cron/chiefDirectorTaskCron");
+
+startChiefDirectorTaskCron();
+
 
 // =========================================================
 // EXPRESS APP
@@ -277,6 +290,7 @@ app.use(
 app.use(
     express.static(__dirname)
 );
+
 
 
 // =========================================================
@@ -515,6 +529,11 @@ app.use(
 app.use(
     "/api/founder-assessment",
     founderAssessmentRoutes
+);
+
+app.use(
+    "/api/chief-director-tasks",
+    chiefDirectorTaskRoutes
 );
 
 
