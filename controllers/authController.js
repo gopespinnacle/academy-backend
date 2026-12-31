@@ -3,62 +3,75 @@ const jwt = require("jsonwebtoken");
 
 /* ================= REGISTER ================= */
 
+
 exports.registerUser = async (req, res) => {
     try {
 
         const {
-    name,
-    email,
-    password,
-    role,
-    grade,
-    subject,
-    eca,          // ✅ ADD
-    language,     // ✅ ADD
-    mobile,
-    whatsapp,
-    experience,
-    salaryMonth,
-    sessionsWeek,
-    salarySession
-} = req.body;
+            name,
+            email,
+            password,
+            role,
+            grade,
+            subject,
+            eca,
+            language,
+            mobile,
+            whatsapp,
+            experience,
+            salaryMonth,
+            sessionsWeek,
+            salarySession
+        } = req.body;
 
-        
-        // 🚨 BLOCK MULTIPLE FOUNDERS (STRONG VERSION)
-if (role === "founder") {
-    const founderCount = await User.countDocuments({ role: "founder" });
-
-    if (founderCount > 0) {
-        return res.status(400).json({
-            message: "Founder account already exists."
-        });
-    }
-}
-
-        // Check if user already exists
-        const existingUser = await User.findOne({ email });
-        if (existingUser) {
-            return res.status(400).json({ message: "User already exists" });
+        // BLOCK PUBLIC CHIEF DIRECTOR REGISTRATION
+        if (role === "chief_director") {
+            return res.status(403).json({
+                message: "Chief Director account must be created by the Founder."
+            });
         }
 
- const newUser = new User({
-    name,
-    email,
-    password,
-    role,
+        // BLOCK MULTIPLE FOUNDERS
+        if (role === "founder") {
+            const founderCount = await User.countDocuments({
+                role: "founder"
+            });
 
-    subject: subject || [],
-    eca: eca || [],
-    language: language || [],
+            if (founderCount > 0) {
+                return res.status(400).json({
+                    message: "Founder account already exists."
+                });
+            }
+        }
 
-    mobile: mobile || "",
-    whatsapp: whatsapp || "",
+        // CHECK EXISTING USER
+        const existingUser = await User.findOne({ email });
 
-    experience: experience || 0,
-    salaryMonth: salaryMonth || 0,
-    sessionsWeek: sessionsWeek || 0,
-    salarySession: salarySession || 0
-});
+        if (existingUser) {
+            return res.status(400).json({
+                message: "User already exists"
+            });
+        }
+
+        const newUser = new User({
+            name,
+            email,
+            password,
+            role,
+            grade,
+
+            subject: subject || [],
+            eca: eca || [],
+            language: language || [],
+
+            mobile: mobile || "",
+            whatsapp: whatsapp || "",
+
+            experience: experience || 0,
+            salaryMonth: salaryMonth || 0,
+            sessionsWeek: sessionsWeek || 0,
+            salarySession: salarySession || 0
+        });
 
         await newUser.save();
 
@@ -67,15 +80,15 @@ if (role === "founder") {
         });
 
     } catch (error) {
-        res.status(500).json({ error: error.message });
+        console.error("REGISTER ERROR:", error);
+
+        res.status(500).json({
+            error: error.message
+        });
     }
 };
 
-if (role === "chief_director") {
-    return res.status(403).json({
-        message: "Chief Director account must be created by the Founder."
-    });
-}
+
 /* ================= LOGIN ================= */
 
 /* ================= LOGIN ================= */
@@ -149,55 +162,9 @@ exports.loginUser = async (req, res) => {
 
     }
 };
-const PeriodAssignment = require("../models/PeriodAssignment");
 
-exports.assignPeriodStudents = async (req, res) => {
 
-try {
 
-const {
-teacherId,
-className,
-subject,
-day,
-startTime,
-endTime,
-assignments
-} = req.body;
-
-/* 🔥 DELETE OLD (FOR EDIT) */
-await PeriodAssignment.deleteMany({
-teacher: teacherId,
-className,
-subject,
-day,
-startTime
-});
-
-/* 🔥 INSERT NEW */
-const data = assignments.map(a => ({
-teacher: teacherId,
-student: a.studentId,
-className,
-subject,
-day,
-startTime,
-endTime,
-subjects: a.subjects,
-languages: a.languages,
-eca: a.eca
-}));
-
-await PeriodAssignment.insertMany(data);
-
-res.json({ message: "Saved successfully" });
-
-} catch (err) {
-console.log(err);
-res.status(500).json({ error: "Server error" });
-}
-
-};
 
 exports.getStudents = async(req,res)=>{
 
