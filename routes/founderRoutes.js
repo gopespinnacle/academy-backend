@@ -60,6 +60,7 @@ const DailyClassRegister =
 
 
 const MonthlyFee = require("../models/MonthlyFee");
+const MissedClassCredit = require("../models/MissedClassCredit");
 
 const FinanceCategory = require("../models/FinanceCategory");
 const IncomeExpense = require("../models/IncomeExpense");
@@ -5997,4 +5998,247 @@ router.post(
         }
     }
 );
+
+
+
+/* =========================================================
+   MISSED CLASS CREDIT - FOUNDER MANAGEMENT
+========================================================= */
+
+// GET MISSED CLASSES FOR SELECTED MONTH
+
+router.get(
+    "/missed-class-credits",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+        try {
+            const month = Number(req.query.month);
+            const year = Number(req.query.year);
+
+            if (
+                !Number.isInteger(month) ||
+                month < 1 || month > 12 ||
+                !Number.isInteger(year)
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Valid month and year are required."
+                });
+            }
+
+            const startDate = new Date(year, month - 1, 1);
+            const endDate = new Date(year, month, 1);
+
+            const missedRegisters = await DailyClassRegister.find({
+                registerType: "Class",
+                teacherStatus: "Absent",
+                date: {
+                    $gte: startDate,
+                    $lt: endDate
+                },
+                periodAssignment: { $ne: null }
+            })
+            .populate("teacher", "name")
+            .populate({
+                path: "periodAssignment",
+                populate: {
+                    path: "assignments.student",
+                    select: "name studentId monthlyFee"
+                }
+            });
+
+            let createdCount = 0;
+
+            for (const register of missedRegisters) {
+                const schedule = register.periodAssignment;
+
+                if (!schedule) continue;
+
+                for (const assignment of schedule.assignments || []) {
+                    const student = assignment.student;
+
+                    if (!student || !student._id) continue;
+
+                    const result = await MissedClassCredit.updateOne(
+                        {
+                            student: student._id,
+                            dailyClassRegister: register._id
+                        },
+                        {
+                            $setOnInsert: {
+                                student: student._id,
+                                studentId: student.studentId || "",
+                                studentName: student.name || "",
+                                teacher: register.teacher._id,
+                                teacherName: register.teacher.name || "",
+                                dailyClassRegister: register._id,
+                                periodAssignment: schedule._id,
+                                className: register.className || schedule.className || "",
+                                subject: register.subject || "",
+                                classDate: register.date,
+                                resolution: "Pending"
+                            }
+                        },
+                        { upsert: true }
+                    );
+
+                    if (result.upsertedCount) createdCount++;
+                }
+            }
+
+            const records = await MissedClassCredit.find({
+                classDate: {
+                    $gte: startDate,
+                    $lt: endDate
+                }
+            }).sort({ classDate: -1, studentName: 1 });
+
+            return res.json({
+                success: true,
+                createdCount,
+                records
+            });
+
+        } catch (error) {
+            console.error("MISSED CLASS CREDIT ERROR:", error);
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to load missed-class records."
+            });
+        }
+    }
+);
+
+
+// FOUNDER REVIEWS A MISSED CLASS
+
+router.post(
+    "/missed-class-credits/review",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+        try {
+            const {
+                creditId,
+                resolution,
+                founderComment,
+                compensationDate,
+                creditMonth,
+                creditYear,
+                creditAmount
+            } = req.body;
+
+            const allowed = [
+                "Compensate",
+                "CarryForward",
+                "FeeCredit"
+            ];
+
+            if (!mongoose.Types.ObjectId.isValid(creditId)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid missed-class record."
+                });
+            }
+
+            if (!allowed.includes(resolution)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Select a valid resolution."
+                });
+            }
+
+            const record = await MissedClassCredit.findById(creditId);
+
+            if (!record) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Missed-class record not found."
+                });
+            }
+
+            if (record.creditApplied) {
+                return res.status(400).json({
+                    success: false,
+                    message: "An applied fee credit cannot be changed."
+                });
+            }
+
+            if (record.resolution !== "Pending") {
+                return res.status(400).json({
+                    success: false,
+                    message: "This missed class has already been reviewed."
+                });
+            }
+
+            if (
+                resolution === "CarryForward" &&
+                !compensationDate
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Select the planned compensation date."
+                });
+            }
+
+            if (resolution === "FeeCredit") {
+                const amount = Number(creditAmount);
+                const selectedMonth = Number(creditMonth);
+                const selectedYear = Number(creditYear);
+
+                if (
+                    !Number.isFinite(amount) ||
+                    amount <= 0 ||
+                    !Number.isInteger(selectedMonth) ||
+                    selectedMonth < 1 ||
+                    selectedMonth > 12 ||
+                    !Number.isInteger(selectedYear)
+                ) {
+                    return res.status(400).json({
+                        success: false,
+                        message: "Enter a valid credit amount and credit month."
+                    });
+                }
+
+                record.creditAmount = amount;
+                record.creditMonth = selectedMonth;
+                record.creditYear = selectedYear;
+            } else {
+                record.creditAmount = 0;
+                record.creditMonth = null;
+                record.creditYear = null;
+            }
+
+            record.resolution = resolution;
+            record.founderComment = founderComment || "";
+            record.compensationDate =
+                resolution === "CarryForward" && compensationDate
+                    ? new Date(compensationDate)
+                    : null;
+
+            record.reviewedBy = req.user._id;
+            record.reviewedAt = new Date();
+
+            await record.save();
+
+            return res.json({
+                success: true,
+                message: "Missed class reviewed successfully.",
+                record
+            });
+
+        } catch (error) {
+            console.error("MISSED CLASS REVIEW ERROR:", error);
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to review missed class."
+            });
+        }
+    }
+);
+
+
 module.exports = router;
