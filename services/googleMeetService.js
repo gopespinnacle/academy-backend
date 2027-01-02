@@ -50,6 +50,11 @@ async function createGoogleMeet() {
     }
 });
 
+console.log(
+    "GPA MEET ACCESS CONFIG:",
+    JSON.stringify(response.data.config, null, 2)
+);
+
         const meetingUri = response.data.meetingUri;
 
         if (!meetingUri) {
