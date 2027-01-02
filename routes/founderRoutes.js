@@ -79,6 +79,7 @@ const CompensationClass = require("../models/CompensationClass");
 const Subject = require("../models/Subject");
 const Category = require("../models/Category");
 const { uploadFile } = require("../config/s3");
+const FeeAdjustment = require("../models/FeeAdjustment");
 
 
 const {
@@ -6239,6 +6240,89 @@ router.post(
         }
     }
 );
+
+
+/* =========================================
+   FOUNDER MANUAL FEE ADJUSTMENT
+========================================= */
+
+router.post(
+    "/fee-adjustment",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+        try {
+            const {
+                studentId,
+                month,
+                year,
+                adjustmentType,
+                amount,
+                reason
+            } = req.body;
+
+            const selectedMonth = Number(month);
+            const selectedYear = Number(year);
+            const adjustmentAmount = Number(amount);
+
+            if (
+                !studentId ||
+                !Number.isInteger(selectedMonth) ||
+                selectedMonth < 1 ||
+                selectedMonth > 12 ||
+                !Number.isInteger(selectedYear) ||
+                !["Credit", "AdditionalCharge"].includes(adjustmentType) ||
+                !Number.isFinite(adjustmentAmount) ||
+                adjustmentAmount <= 0 ||
+                !reason?.trim()
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Please provide valid adjustment details."
+                });
+            }
+
+            const student = await User.findOne({
+                role: "student",
+                studentId: String(studentId).trim()
+            });
+
+            if (!student) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Student not found."
+                });
+            }
+
+            const adjustment = await FeeAdjustment.create({
+                student: student._id,
+                studentId: student.studentId,
+                studentName: student.name,
+                month: selectedMonth,
+                year: selectedYear,
+                adjustmentType,
+                amount: adjustmentAmount,
+                reason: reason.trim(),
+                createdBy: req.user._id
+            });
+
+            return res.status(201).json({
+                success: true,
+                message: "Fee adjustment saved successfully.",
+                adjustment
+            });
+
+        } catch (error) {
+            console.error("FEE ADJUSTMENT ERROR:", error);
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to save fee adjustment."
+            });
+        }
+    }
+);
+
 
 
 module.exports = router;
