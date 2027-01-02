@@ -1867,7 +1867,12 @@ const balance =
                     actualFee:
     Number(student.monthlyFee || 0),
 
-                    feePaid:
+classCredit,
+adjustedFee,
+advance,
+balance,
+
+feePaid:
                         record
                             ? record.feePaid
                             : 0,
@@ -2502,10 +2507,7 @@ router.post(
                     actualFee:
                         Number(student.monthlyFee || 0),
 
-                        classCredit,
-adjustedFee,
-advance,
-balance,
+                        
 
                     feePaid:
                         paidAmount,
