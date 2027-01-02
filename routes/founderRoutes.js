@@ -6323,6 +6323,52 @@ router.post(
     }
 );
 
+/* =========================================
+   GET FOUNDER FEE ADJUSTMENTS
+========================================= */
+
+router.get(
+    "/fee-adjustments",
+    protect,
+    authorize("founder"),
+    async (req, res) => {
+        try {
+            const month = Number(req.query.month);
+            const year = Number(req.query.year);
+
+            if (
+                !Number.isInteger(month) ||
+                month < 1 ||
+                month > 12 ||
+                !Number.isInteger(year)
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid month or year."
+                });
+            }
+
+            const adjustments = await FeeAdjustment.find({
+                month,
+                year,
+                status: "Active"
+            }).sort({ createdAt: -1 });
+
+            return res.json({
+                success: true,
+                adjustments
+            });
+
+        } catch (error) {
+            console.error("GET FEE ADJUSTMENTS ERROR:", error);
+
+            return res.status(500).json({
+                success: false,
+                message: "Unable to fetch fee adjustments."
+            });
+        }
+    }
+);
 
 
 module.exports = router;
