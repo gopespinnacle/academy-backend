@@ -1750,6 +1750,20 @@ const students = await User.find({
                 year
             });
 
+            // MANUAL FEE ADJUSTMENTS
+const manualAdjustments = await FeeAdjustment.find({
+    month,
+    year,
+    status: "Active"
+});
+
+// APPROVED MISSED-CLASS FEE CREDITS
+const missedClassCredits = await MissedClassCredit.find({
+    resolution: "FeeCredit",
+    creditMonth: month,
+    creditYear: year
+});
+
             // Create quick lookup by student MongoDB ID
             const feeMap = {};
 
@@ -1761,10 +1775,77 @@ const students = await User.find({
 
             });
 
+            // Group adjustments by student
+const adjustmentMap = {};
+
+manualAdjustments.forEach(item => {
+    const id = item.student.toString();
+
+    if (!adjustmentMap[id]) {
+        adjustmentMap[id] = {
+            classCredit: 0,
+            advance: 0,
+            additionalCharge: 0
+        };
+    }
+
+    if (item.adjustmentType === "Credit") {
+        if (item.reason.trim().toLowerCase() === "advance") {
+            adjustmentMap[id].advance += Number(item.amount || 0);
+        } else {
+            adjustmentMap[id].classCredit += Number(item.amount || 0);
+        }
+    }
+
+    if (item.adjustmentType === "AdditionalCharge") {
+        adjustmentMap[id].additionalCharge += Number(item.amount || 0);
+    }
+});
+
+// Add approved missed-class credits
+missedClassCredits.forEach(item => {
+    const id = item.student.toString();
+
+    if (!adjustmentMap[id]) {
+        adjustmentMap[id] = {
+            classCredit: 0,
+            advance: 0,
+            additionalCharge: 0
+        };
+    }
+
+    adjustmentMap[id].classCredit += Number(item.creditAmount || 0);
+});
+
             const report = students.map(student => {
 
                 const record =
                     feeMap[student._id.toString()];
+
+                    const adjustments =
+    adjustmentMap[student._id.toString()] || {
+        classCredit: 0,
+        advance: 0,
+        additionalCharge: 0
+    };
+
+const actualFee = Number(student.monthlyFee || 0);
+
+const classCredit = adjustments.classCredit;
+
+const advance = adjustments.advance;
+
+const additionalCharge = adjustments.additionalCharge;
+
+const adjustedFee =
+    Math.max(0, actualFee - classCredit + additionalCharge);
+
+const feePaid = record
+    ? Number(record.feePaid || 0)
+    : 0;
+
+const balance =
+    adjustedFee - advance - feePaid;
 
                 return {
 
@@ -1842,31 +1923,34 @@ whatsappReceiptSent:
 
             // ================= TOTALS =================
 
-            const totals = report.reduce(
-                (total, student) => {
+            // ================= TOTALS =================
 
-                    total.actualFee +=
-                        Number(student.actualFee || 0);
+const totals = report.reduce(
+    (total, student) => {
 
-                    total.feePaid +=
-                        Number(student.feePaid || 0);
+        total.actualFee += Number(student.actualFee || 0);
+        total.classCredit += Number(student.classCredit || 0);
+        total.adjustedFee += Number(student.adjustedFee || 0);
+        total.advance += Number(student.advance || 0);
+        total.feePaid += Number(student.feePaid || 0);
+        total.balance += Number(student.balance || 0);
+        total.teacherFee += Number(student.teacherFee || 0);
+        total.academyFee += Number(student.academyFee || 0);
 
-                    total.teacherFee +=
-                        Number(student.teacherFee || 0);
+        return total;
 
-                    total.academyFee +=
-                        Number(student.academyFee || 0);
-
-                    return total;
-
-                },
-                {
-                    actualFee: 0,
-                    feePaid: 0,
-                    teacherFee: 0,
-                    academyFee: 0
-                }
-            );
+    },
+    {
+        actualFee: 0,
+        classCredit: 0,
+        adjustedFee: 0,
+        advance: 0,
+        feePaid: 0,
+        balance: 0,
+        teacherFee: 0,
+        academyFee: 0
+    }
+);
 
             res.json({
 
@@ -2417,6 +2501,11 @@ router.post(
 
                     actualFee:
                         Number(student.monthlyFee || 0),
+
+                        classCredit,
+adjustedFee,
+advance,
+balance,
 
                     feePaid:
                         paidAmount,
